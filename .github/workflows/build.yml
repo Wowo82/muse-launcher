@@ -77,7 +77,7 @@ jobs:
             echo "::error::apksigner verify failed (rc=$RC): $(echo "$OUT" | head -3 | tr '\n' ' ')"
             exit 1
           fi
-          ACTUAL="$(echo "$OUT" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -1)"
+          ACTUAL="$(echo "$OUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
           echo "certificate SHA-256: $ACTUAL"
           if [ "${SIGNING_KEY_PRESENT:-}" = "1" ] && [ "$ACTUAL" != "$EXPECTED" ]; then
             echo "::error::Signed with an unexpected key: ${ACTUAL:-<none>} (expected $EXPECTED)"
