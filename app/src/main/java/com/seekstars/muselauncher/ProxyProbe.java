@@ -33,16 +33,40 @@ public final class ProxyProbe {
     public static final class Result {
         public final int port;
         public final String protocol;
+        /** 识别到的内核："mihomo"（经 external-controller 确认）或 null（仅端口探测）。 */
+        public final String core;
 
         public Result(int port, String protocol) {
+            this(port, protocol, null);
+        }
+
+        public Result(int port, String protocol, String core) {
             this.port = port;
             this.protocol = protocol;
+            this.core = core;
         }
 
         /** 探测到的监听端口对应的代理地址（协议与实际相符）。 */
         public String proxyUrl() {
             return proxyUrlFor(port, protocol);
         }
+    }
+
+    public static final String CORE_MIHOMO = "mihomo";
+
+    /**
+     * 先问 mihomo 的 external-controller（9090 / 9097），拿到真实入站端口；
+     * 问不到再退回 [startPort, endPort] 的端口扫描。
+     * controller 给出的端口仍会过一遍协议探测，避免内核已退出但端口残留的误报。
+     */
+    public static Result detect(int startPort, int endPort, String controllerSecret) {
+        MihomoController.Info info = MihomoController.probeDefaults("127.0.0.1", controllerSecret);
+        if (info != null) {
+            int port = info.chosenPort();
+            String protocol = detectProtocol("127.0.0.1", port);
+            if (protocol != null) return new Result(port, protocol, CORE_MIHOMO);
+        }
+        return probeRange(startPort, endPort);
     }
 
     /** 扫描端口范围，返回首个有可用协议的端口；都没有返回 null。 */

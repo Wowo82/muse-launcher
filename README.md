@@ -42,7 +42,7 @@ Muse Launcher 用 AndroidX WebView 的 **Multi-Profile** 能力，给每个账�
 | 🌍 多语言支持（v1.5.1） | 全局设置支持切换 **跟随系统 / 简体中文 / English**，原生界面与 WebView 语言同步生效 |
 | 🌐 每账号独立代理 | 支持 `http` / `https` / `socks5`，支持**带账密**的代理（以 Android Keystore AES/GCM 加密落盘），切换账号即时生效 |
 | 📡 代理测活与出口 IP | 一键测试代理连通性（10 秒超时，显示耗时、**协议与出口 IP / 国家**），**测活通过才允许保存** |
-| 🔌 Clash 端口探测 | 自动扫描本机 Clash 端口 `7890–7899` 并逐口判定 HTTP / SOCKS5 协议，一键填入 |
+| 🔌 mihomo / Clash 探测 | 优先通过 mihomo `external-controller`（`9090` / `9097`，`/version` + `/configs`）读取真实 `mixed-port` / `port` / `socks-port`；读不到再退回扫描 `7890–7899` 并逐口判定 HTTP / SOCKS5，一键填入。代理地址同时接受 `socks5h://` / `socks4a://` 写法 |
 | 💾 账号备份导出 / 导入（v1.6.0） | 全局设置支持 JSON 备份与恢复（默认不含代理账密，显式勾选才包含；导入按 ID 原地更新避免重复建号） |
 | 🟢 登录状态识别 | 基于 muse.ai 登录会话 cookie 判断，匿名访问不会误判为已登录 |
 | 🔍 搜索过滤 | 抽屉顶部搜索框，按**名称 + 标签**实时过滤列表和侧栏头像 |

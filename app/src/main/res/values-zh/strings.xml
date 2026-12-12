@@ -137,7 +137,8 @@
     <string name="config_proxy_detecting">正在探测本机 Clash 端口…</string>
     <string name="config_proxy_saved">已保存到账号</string>
     <string name="config_proxy_detect_found">已检测到本机 Clash 端口 %1$d（%2$s），已自动填入（保存后生效）</string>
-    <string name="config_proxy_detect_none">未检测到 Clash 端口（7890–7899），Clash 未启动或使用了非默认端口</string>
+    <string name="config_proxy_detect_found_mihomo">已通过 mihomo 控制接口检测到本机监听端口 %1$d（%2$s），已自动填入（保存后生效）</string>
+    <string name="config_proxy_detect_none">未检测到 mihomo / Clash（控制端口 9090、9097，监听端口 7890–7899），可能未启动，或使用了非默认端口 / 设置了控制接口密钥</string>
     <string name="config_proxy_test">测活</string>
     <string name="config_proxy_testing">测活中…</string>
     <string name="config_proxy_ok">连接成功</string>

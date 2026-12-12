@@ -137,7 +137,8 @@
     <string name="config_proxy_detecting">Detecting local Clash ports…</string>
     <string name="config_proxy_saved">Saved to account</string>
     <string name="config_proxy_detect_found">Detected local Clash port %1$d (%2$s) and filled in (save to apply)</string>
-    <string name="config_proxy_detect_none">No Clash ports detected (7890–7899). Clash may not be running or uses a custom port</string>
+    <string name="config_proxy_detect_found_mihomo">Detected mihomo (via its controller) listening on port %1$d (%2$s), filled in (save to apply)</string>
+    <string name="config_proxy_detect_none">No mihomo/Clash detected (controller 9090/9097, ports 7890–7899). It may not be running, or uses custom ports or a controller secret</string>
     <string name="config_proxy_test">Test</string>
     <string name="config_proxy_testing">Testing…</string>
     <string name="config_proxy_ok">Connected</string>

@@ -629,13 +629,16 @@ public class AccountConfigActivity extends AppCompatActivity {
         detectBtn.setEnabled(false);
         testStatus.setText(R.string.config_proxy_detecting);
         new Thread(() -> {
-            ProxyProbe.Result found = ProxyProbe.probeRange(CLASH_PORT_START, CLASH_PORT_END);
+            ProxyProbe.Result found = ProxyProbe.detect(CLASH_PORT_START, CLASH_PORT_END, null);
             runOnUiThread(() -> {
                 detecting = false;
                 detectBtn.setEnabled(true);
                 if (found != null) {
                     proxyInput.setText(found.proxyUrl());
-                    testStatus.setText(getString(R.string.config_proxy_detect_found,
+                    int msg = ProxyProbe.CORE_MIHOMO.equals(found.core)
+                            ? R.string.config_proxy_detect_found_mihomo
+                            : R.string.config_proxy_detect_found;
+                    testStatus.setText(getString(msg,
                             found.port, ProxyProbe.protocolLabel(found.proxyUrl())));
                 } else {
                     testStatus.setText(R.string.config_proxy_detect_none);

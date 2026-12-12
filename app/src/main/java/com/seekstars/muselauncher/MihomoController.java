@@ -1,0 +1,173 @@
+package com.seekstars.muselauncher;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * mihomo（Clash.Meta 内核）external-controller 探测（纯 Java，可单元测试）。
+ *
+ * 作用：不再靠"猜端口"，而是直接问内核本身在监听什么：
+ * - GET /version  → {"meta":true,"version":"..."}，用来确认对端是 mihomo/Clash.Meta；
+ * - GET /configs  → mixed-port / port / socks-port，用来拿到真实的本地入站端口。
+ *
+ * 只发 HTTP/1.0 请求走原始 Socket（与 ProxyProbe 一致，不受 Android 明文流量策略影响，
+ * 也不走任何系统代理）。仅用于回环地址。
+ *
+ * 局限：controller 设了 secret 时需要带上，否则 401；mihomo 若给入站配置了
+ * authentication（账号密码），/configs 不会返回账密，需要用户自己补到代理地址里。
+ */
+public final class MihomoController {
+
+    /** mihomo 默认 external-controller 端口；Clash Verge / Verge Rev 等常用 9097。 */
+    public static final int[] DEFAULT_CONTROLLER_PORTS = {9090, 9097};
+
+    static final int CONNECT_TIMEOUT_MS = 500;
+    static final int READ_TIMEOUT_MS = 1000;
+    static final int MAX_BODY_BYTES = 64 * 1024;
+
+    private MihomoController() {
+    }
+
+    public static final class Info {
+        public final String version;
+        public final int mixedPort;
+        public final int httpPort;
+        public final int socksPort;
+
+        public Info(String version, int mixedPort, int httpPort, int socksPort) {
+            this.version = version == null ? "" : version;
+            this.mixedPort = mixedPort;
+            this.httpPort = httpPort;
+            this.socksPort = socksPort;
+        }
+
+        /** 选出最适合 WebView 的本地入站：mixed > http > socks5；都没有返回 null。 */
+        public String proxyUrl() {
+            if (mixedPort > 0) return ProxyProbe.proxyUrlFor(mixedPort, ProxyProbe.PROTOCOL_HTTP);
+            if (httpPort > 0) return ProxyProbe.proxyUrlFor(httpPort, ProxyProbe.PROTOCOL_HTTP);
+            if (socksPort > 0) return ProxyProbe.proxyUrlFor(socksPort, ProxyProbe.PROTOCOL_SOCKS5);
+            return null;
+        }
+
+        /** 与 proxyUrl() 对应的端口，供界面提示。 */
+        public int chosenPort() {
+            if (mixedPort > 0) return mixedPort;
+            if (httpPort > 0) return httpPort;
+            return Math.max(socksPort, 0);
+        }
+    }
+
+    /**
+     * 询问 host:port 上的 controller。是 mihomo 且能拿到入站端口返回 Info，否则 null
+     * （连不上 / 不是 Clash.Meta / 401 / 没开任何入站）。
+     */
+    public static Info query(String host, int controllerPort, String secret) {
+        try {
+            String version = get(host, controllerPort, "/version", secret);
+            if (!isMeta(version)) return null;
+            String configs = get(host, controllerPort, "/configs", secret);
+            if (configs == null) return null;
+            Info info = parseConfigs(extractString(version, "version"), configs);
+            return info.proxyUrl() == null ? null : info;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 依次试默认 controller 端口。 */
+    public static Info probeDefaults(String host, String secret) {
+        for (int p : DEFAULT_CONTROLLER_PORTS) {
+            Info info = query(host, p, secret);
+            if (info != null) return info;
+        }
+        return null;
+    }
+
+    // ---------- 解析（纯函数，便于测试） ----------
+
+    /** /version 响应里 "meta":true 才算 mihomo / Clash.Meta（原版 Clash 没有这个字段）。 */
+    static boolean isMeta(String versionJson) {
+        if (versionJson == null) return false;
+        return Pattern.compile("\"meta\"\\s*:\\s*true").matcher(versionJson).find();
+    }
+
+    static Info parseConfigs(String version, String configsJson) {
+        return new Info(version,
+                extractInt(configsJson, "mixed-port"),
+                extractInt(configsJson, "port"),
+                extractInt(configsJson, "socks-port"));
+    }
+
+    /** 取顶层数字字段；缺失 / 非数字返回 0。key 带引号精确匹配，"port" 不会误中 "mixed-port"。 */
+    static int extractInt(String json, String key) {
+        if (json == null) return 0;
+        Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*(\\d+)").matcher(json);
+        if (!m.find()) return 0;
+        try {
+            int v = Integer.parseInt(m.group(1));
+            return v > 0 && v <= 65535 ? v : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    static String extractString(String json, String key) {
+        if (json == null) return "";
+        Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"([^\"]*)\"").matcher(json);
+        return m.find() ? m.group(1) : "";
+    }
+
+    // ---------- 极简 HTTP GET ----------
+
+    /** 200 返回响应体，其它状态码（含 401）返回 null。 */
+    static String get(String host, int port, String path, String secret) throws Exception {
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            s.setSoTimeout(READ_TIMEOUT_MS);
+            StringBuilder req = new StringBuilder()
+                    .append("GET ").append(path).append(" HTTP/1.0\r\n")
+                    .append("Host: ").append(host).append(':').append(port).append("\r\n")
+                    .append("Accept: application/json\r\n");
+            if (secret != null && !secret.isEmpty()) {
+                req.append("Authorization: Bearer ").append(secret).append("\r\n");
+            }
+            req.append("\r\n");
+            OutputStream out = s.getOutputStream();
+            out.write(req.toString().getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            return parseResponse(readAll(s.getInputStream()));
+        }
+    }
+
+    static String parseResponse(byte[] raw) {
+        if (raw == null || raw.length == 0) return null;
+        String text = new String(raw, StandardCharsets.UTF_8);
+        int headEnd = text.indexOf("\r\n\r\n");
+        if (headEnd < 0) return null;
+        String status = text.substring(0, text.indexOf("\r\n"));
+        String[] parts = status.split(" ");
+        if (parts.length < 2 || !"200".equals(parts[1])) return null;
+        return text.substring(headEnd + 4);
+    }
+
+    private static byte[] readAll(InputStream in) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        try {
+            while ((n = in.read(buf)) >= 0) {
+                bos.write(buf, 0, n);
+                if (bos.size() >= MAX_BODY_BYTES) break;
+            }
+        } catch (java.net.SocketTimeoutException ignored) {
+            // 已读到的部分仍可用
+        }
+        return bos.toByteArray();
+    }
+}
