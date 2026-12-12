@@ -206,3 +206,23 @@ adb shell am start -n com.seekstars.muselauncher/.MainActivity \
 没执行时照常能编译，只是配置页会提示"此版本未内置内核"。升级内核：改脚本里的 `VERSION` 与 `SHA256`。
 
 内置内核的安全约定：每个账号的策略组都把 `REJECT` 放在第一位，订阅没加载或所选节点被订阅删除时流量会被拦截，**不会回落直连**（实测 mihomo 的空策略组默认走 COMPATIBLE=直连，会泄露真实 IP）。
+
+## 固定签名
+
+CI 用仓库 Secrets 里的固定密钥给 release APK 签名，同一密钥签出的版本可以直接覆盖安装升级：
+
+| Secret | 内容 |
+| --- | --- |
+| `MUSE_KEYSTORE_BASE64` | 密钥库文件（PKCS12）的 base64 |
+| `MUSE_KEYSTORE_PASSWORD` / `MUSE_KEY_PASSWORD` | 库密码 / 密钥密码（PKCS12 两者相同） |
+| `MUSE_KEY_ALIAS` | 密钥别名 |
+
+构建结束会用 `apksigner` 校验证书 SHA-256 指纹，和 `.github/workflows/build.yml` 里固定的指纹不一致就让构建失败，避免误用别的密钥。**务必另存一份密钥库**：GitHub Secrets 只能写入、无法读回，丢了就没法再发布可覆盖升级的版本。
+
+本地签名构建：
+
+```bash
+export KEYSTORE_PATH=/path/to/muse-launcher-release.keystore
+export KEYSTORE_PASSWORD=... KEY_ALIAS=muse KEY_PASSWORD=...
+./scripts/fetch-mihomo.sh && ./gradlew assembleRelease
+```

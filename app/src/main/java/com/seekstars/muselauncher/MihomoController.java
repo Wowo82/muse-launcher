@@ -232,6 +232,15 @@ public final class MihomoController {
         }
     }
 
+    /** 让内核自己重启（用于接管上一次遗留、本进程没有句柄的内核进程）。 */
+    public static boolean restart(String host, int port, String secret) {
+        try {
+            return request("POST", host, port, "/restart", "{}", secret, 5000).ok();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** 选中 select 组的某个节点（节点不在组内时 mihomo 返回 400，保持 REJECT 兜底）。 */
     public static boolean selectProxy(String host, int port, String secret, String group, String node) {
         try {

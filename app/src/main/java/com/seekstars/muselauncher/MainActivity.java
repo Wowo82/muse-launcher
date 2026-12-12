@@ -897,6 +897,28 @@ public class MainActivity extends AppCompatActivity {
         TextView gsBtnCheckUpdate = content.findViewById(R.id.gsBtnCheckUpdate);
         TextView gsBtnClose = content.findViewById(R.id.gsBtnClose);
 
+        // 内置 mihomo：订阅 / 节点 / 日志统一在独立页面管理
+        TextView gsCoreSub = content.findViewById(R.id.gsCoreSub);
+        TextView gsBtnCore = content.findViewById(R.id.gsBtnCore);
+        if (gsCoreSub != null) {
+            if (!MihomoCore.isBundled(this)) {
+                gsCoreSub.setText(R.string.config_core_missing);
+            } else {
+                int nodeCount = store.getCoreNodeCache().nodes.size();
+                int using = 0;
+                for (Account a : store.all()) if (a.coreNode != null) using++;
+                gsCoreSub.setText(nodeCount == 0 && using == 0
+                        ? getString(R.string.gs_core_sub_nosub)
+                        : getString(R.string.gs_core_sub_fmt, nodeCount, using));
+            }
+        }
+        if (gsBtnCore != null) {
+            gsBtnCore.setOnClickListener(v -> {
+                dialog.dismiss();
+                startActivity(new Intent(this, CoreSettingsActivity.class));
+            });
+        }
+
         // 同步主题文案
         if (gsThemeSub != null) {
             gsThemeSub.setText(darkTheme ? R.string.gs_theme_sub_dark : R.string.gs_theme_sub_light);

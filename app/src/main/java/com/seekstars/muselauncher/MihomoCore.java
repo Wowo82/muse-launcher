@@ -129,6 +129,15 @@ public final class MihomoCore {
     }
 
     public static synchronized Result ensureRunning(Context ctx, String subUrl, List<Account> accounts) {
+        Result r = ensureRunningInner(ctx, subUrl, accounts);
+        if (!r.ok) {
+            String first = r.message.split("\n", 2)[0];
+            launcherLog(ctx, "ERROR " + first);
+        }
+        return r;
+    }
+
+    private static Result ensureRunningInner(Context ctx, String subUrl, List<Account> accounts) {
         if (!isBundled(ctx)) return new Result(false, "core_missing");
         List<MihomoConfigBuilder.Entry> entries = MihomoConfigBuilder.entriesFor(accounts);
         if (!entries.isEmpty() && (subUrl == null || subUrl.trim().isEmpty())) {
@@ -153,6 +162,7 @@ public final class MihomoCore {
         }
         if (alive) {
             if (MihomoController.reload(HOST, CONTROLLER_PORT, secret, cfg.getAbsolutePath())) {
+                launcherLog(ctx, "reload config (" + entries.size() + " listeners)");
                 writeQuietly(hashFile, hash);
                 return withSelections(waitForListeners(entries, null, 30_000), entries, secret);
             }
@@ -167,8 +177,14 @@ public final class MihomoCore {
                     "-d", home.getAbsolutePath(), "-f", cfg.getAbsolutePath());
             pb.directory(home);
             pb.redirectErrorStream(true);
-            pb.redirectOutput(log);
+            if (log.length() > 256 * 1024) {
+                //noinspection ResultOfMethodCallIgnored
+                log.delete();
+            }
+            // 追加而不是覆盖：这样界面上"清空日志"截断文件时，内核后续写入不会留下空洞
+            pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log));
             process = pb.start();
+            launcherLog(ctx, "start core (" + entries.size() + " listeners)");
         } catch (IOException e) {
             return new Result(false, "start_failed: " + e.getMessage());
         }
@@ -226,6 +242,76 @@ public final class MihomoCore {
 
     public static synchronized void stop() {
         stopLocked();
+    }
+
+    /** controller 是否存活（内核是否在跑）。阻塞调用。 */
+    public static boolean isAlive(Context ctx) {
+        return MihomoController.alive(HOST, CONTROLLER_PORT, secret(ctx));
+    }
+
+    /** 重启内核：先停本进程启动的，遗留进程走 /restart，再按当前配置拉起。 */
+    public static synchronized Result restart(Context ctx, String subUrl, List<Account> accounts) {
+        launcherLog(ctx, "restart requested");
+        stopLocked();
+        if (MihomoController.alive(HOST, CONTROLLER_PORT, secret(ctx))) {
+            MihomoController.restart(HOST, CONTROLLER_PORT, secret(ctx));
+            sleep(1500);
+        }
+        //noinspection ResultOfMethodCallIgnored
+        new File(home(ctx), "config.hash").delete(); // 强制重新套用配置
+        return ensureRunning(ctx, subUrl, accounts);
+    }
+
+    // ---------- 日志 ----------
+
+    /** 启动器自己的事件日志（启动 / 重载 / 失败原因），和内核日志分开存放。 */
+    static void launcherLog(Context ctx, String msg) {
+        File f = new File(home(ctx), "launcher.log");
+        try {
+            if (f.length() > 64 * 1024) {
+                String keep = MihomoLog.tail(readWhole(f), 16 * 1024);
+                writeAtomic(f, keep);
+            }
+            String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+                    .format(new java.util.Date()) + "  " + msg + "\n";
+            try (FileOutputStream out = new FileOutputStream(f, true)) {
+                out.write(line.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    /** 给界面展示 / 复制用的日志文本：启动器事件 + 内核输出，订阅链接已脱敏。 */
+    public static String readLogs(Context ctx, int maxChars) {
+        File home = home(ctx);
+        String launcher = MihomoLog.tail(readWhole(new File(home, "launcher.log")), maxChars / 4);
+        String core = MihomoLog.tail(readWhole(new File(home, "core.log")), maxChars);
+        StringBuilder sb = new StringBuilder();
+        sb.append("== launcher ==\n").append(launcher.isEmpty() ? "(empty)\n" : launcher);
+        sb.append("\n== mihomo ==\n").append(core.isEmpty() ? "(empty)\n" : core);
+        return MihomoLog.maskUrls(sb.toString());
+    }
+
+    public static void clearLogs(Context ctx) {
+        File home = home(ctx);
+        for (String n : new String[]{"launcher.log", "core.log"}) {
+            try (RandomAccessFile r = new RandomAccessFile(new File(home, n), "rw")) {
+                r.setLength(0);
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    private static String readWhole(File f) {
+        try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
+            int n = (int) Math.min(r.length(), 256 * 1024);
+            r.seek(r.length() - n);
+            byte[] b = new byte[n];
+            r.readFully(b);
+            return new String(b, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     private static void stopLocked() {

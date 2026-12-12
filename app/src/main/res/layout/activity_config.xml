@@ -299,7 +299,7 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <!-- 内置 mihomo 内核 -->
+            <!-- 内置 mihomo：直接选节点（订阅在全局设置里管理） -->
             <LinearLayout
                 android:id="@+id/cfgCoreCard"
                 android:layout_width="match_parent"
@@ -309,14 +309,35 @@
                 android:orientation="vertical"
                 android:padding="14dp">
 
-                <CheckBox
-                    android:id="@+id/cfgCoreEnable"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/config_core_enable"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/gs_core_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/cfgCoreSettings"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_editbtn"
+                        android:paddingLeft="10dp"
+                        android:paddingRight="10dp"
+                        android:paddingTop="5dp"
+                        android:paddingBottom="5dp"
+                        android:text="@string/config_core_open_settings"
+                        android:textColor="@color/btn_gray_text"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -326,64 +347,19 @@
                     android:textColor="@color/text_muted"
                     android:textSize="11.5sp" />
 
-                <LinearLayout
-                    android:id="@+id/cfgCoreBox"
+                <Spinner
+                    android:id="@+id/cfgCoreNode"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone">
+                    android:layout_marginTop="8dp" />
 
-                    <EditText
-                        android:id="@+id/cfgCoreSub"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:background="@drawable/bg_input"
-                        android:hint="@string/config_core_sub_ph"
-                        android:inputType="textUri"
-                        android:maxLines="1"
-                        android:padding="11dp"
-                        android:textColor="@color/text_primary"
-                        android:textColorHint="@color/text_dim"
-                        android:textSize="14sp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <Spinner
-                            android:id="@+id/cfgCoreNode"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="8dp"
-                            android:layout_weight="1" />
-
-                        <TextView
-                            android:id="@+id/cfgCoreRefresh"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_editbtn"
-                            android:paddingLeft="14dp"
-                            android:paddingRight="14dp"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
-                            android:text="@string/config_core_refresh"
-                            android:textColor="@color/btn_gray_text"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/cfgCoreStatus"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:textColor="@color/text_muted"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/cfgCoreStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/text_muted"
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <!-- 标签 -->

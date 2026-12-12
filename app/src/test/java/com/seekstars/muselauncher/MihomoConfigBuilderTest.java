@@ -152,4 +152,40 @@ public class MihomoConfigBuilderTest {
         List<Account> old = AccountJsonCodec.fromJsonOrNull("[{\"id\":9,\"name\":\"x\",\"proxy\":\"\"}]");
         assertNull(old.get(0).coreNode);
     }
+
+    @Test
+    public void logMasksSubscriptionUrls() {
+        String raw = "level=error msg=\"Get \\\"https://sub.example.com/api/v1/client/subscribe?token=SECRET123\\\": EOF\"\n"
+                + "http://127.0.0.1:31091/bad and https://a.b/";
+        String m = MihomoLog.maskUrls(raw);
+        assertFalse(m.contains("SECRET123"));
+        assertFalse(m.contains("/api/v1"));
+        assertTrue(m.contains("https://sub.example.com/***"));
+        assertTrue(m.contains("http://127.0.0.1:31091/***"));
+        assertTrue(m.contains("https://a.b/***"));
+        assertEquals("", MihomoLog.maskUrls(null));
+        assertEquals("no urls here", MihomoLog.maskUrls("no urls here"));
+    }
+
+    @Test
+    public void logTailStartsOnLineBoundary() {
+        assertEquals("abc", MihomoLog.tail("abc", 10));
+        assertEquals("line3\nline4", MihomoLog.tail("line1\nline2\nline3\nline4", 14));
+        assertEquals("", MihomoLog.tail(null, 5));
+    }
+
+    @Test
+    public void nodeCacheRoundTrip() {
+        List<MihomoController.Node> nodes = Arrays.asList(
+                new MihomoController.Node("HK | 01", 120), new MihomoController.Node("日本 \"02\"", 0));
+        MihomoNodeCache back = MihomoNodeCache.fromJson(new MihomoNodeCache(12345L, nodes).toJson());
+        assertEquals(12345L, back.updatedAt);
+        assertEquals(2, back.nodes.size());
+        assertEquals("HK | 01", back.nodes.get(0).name);
+        assertEquals(120, back.nodes.get(0).delayMs);
+        assertEquals("日本 \"02\"", back.nodes.get(1).name);
+        assertEquals(0, MihomoNodeCache.fromJson("").nodes.size());
+        assertEquals(0, MihomoNodeCache.fromJson("garbage").nodes.size());
+        assertEquals(0L, MihomoNodeCache.fromJson(null).updatedAt);
+    }
 }

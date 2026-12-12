@@ -30,6 +30,7 @@ public class AccountsStore {
     private static final String KEY_SHARED_AUTO_ARCHIVE = "shared_space_auto_archive";
     private static final String KEY_LANGUAGE = "app_language";
     private static final String KEY_CORE_SUB = "core_subscription";
+    private static final String KEY_CORE_NODES = "core_nodes";
 
     private final KeyValueStore prefs;
     private final ProxyCrypto proxyCrypto;
@@ -452,5 +453,14 @@ public class AccountsStore {
         }
         String enc = proxyCrypto.encrypt(v);
         prefs.putString(KEY_CORE_SUB, enc != null ? enc : v);
+    }
+
+    /** 最近一次在全局设置里更新订阅得到的节点（含测速结果）。 */
+    public synchronized MihomoNodeCache getCoreNodeCache() {
+        return MihomoNodeCache.fromJson(prefs.getString(KEY_CORE_NODES, ""));
+    }
+
+    public synchronized void setCoreNodes(java.util.List<MihomoController.Node> nodes) {
+        prefs.putString(KEY_CORE_NODES, new MihomoNodeCache(System.currentTimeMillis(), nodes).toJson());
     }
 }
