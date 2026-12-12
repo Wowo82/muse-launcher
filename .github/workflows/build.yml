@@ -60,12 +60,27 @@ jobs:
           EXPECTED_CERT_SHA256: cf7e7ca7aa250b6544280b530718720263420a3c0b45417d650ee117ca73b32a
         run: |
           EXPECTED="$EXPECTED_CERT_SHA256"
-          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)"
-          OUT="$("$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk)"
-          echo "$OUT" | grep -E 'Signer #1 certificate (DN|SHA-256)'
+          APK=app/build/outputs/apk/release/app-release.apk
+          ls -l app/build/outputs/apk/release/
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | tail -1 || true)"
+          echo "apksigner: ${APKSIGNER:-<not found>}"
+          if [ -z "$APKSIGNER" ] || [ ! -f "$APK" ]; then
+            echo "::error::apksigner or APK missing (apksigner=${APKSIGNER:-none}, apk exists: $([ -f "$APK" ] && echo yes || echo no))"
+            exit 1
+          fi
+          set +e
+          OUT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
+          RC=$?
+          set -e
+          echo "$OUT" | head -20
+          if [ "$RC" -ne 0 ]; then
+            echo "::error::apksigner verify failed (rc=$RC): $(echo "$OUT" | head -3 | tr '\n' ' ')"
+            exit 1
+          fi
           ACTUAL="$(echo "$OUT" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -1)"
+          echo "certificate SHA-256: $ACTUAL"
           if [ "${SIGNING_KEY_PRESENT:-}" = "1" ] && [ "$ACTUAL" != "$EXPECTED" ]; then
-            echo "::error::Signed with an unexpected key: $ACTUAL"
+            echo "::error::Signed with an unexpected key: ${ACTUAL:-<none>} (expected $EXPECTED)"
             exit 1
           fi
 
