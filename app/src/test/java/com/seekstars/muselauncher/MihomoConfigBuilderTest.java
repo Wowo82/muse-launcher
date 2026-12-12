@@ -75,7 +75,8 @@ public class MihomoConfigBuilderTest {
         assertTrue(y.contains("secret: \"s3c\"\n"));
         assertTrue(y.contains("    url: \"https://example.com/sub?token=a\\\"b\"\n"));
         assertTrue(y.contains("  - name: acc_1\n    type: url-test\n"));
-        assertTrue(y.contains("  - name: acc_2\n    type: select\n    filter: \"^HK \\\\| 01 \\\\(IPLC\\\\)$\"\n"));
+        assertTrue(y.contains("    lazy: false\n    proxies:\n      - REJECT\n    use:\n      - sub\n"));
+        assertTrue(y.contains("  - name: acc_2\n    type: select\n    filter: \"^HK \\\\| 01 \\\\(IPLC\\\\)$\"\n    proxies:\n      - REJECT\n"));
         assertTrue(y.contains("    port: 20002\n    proxy: acc_2\n"));
         assertTrue(y.contains("    listen: 127.0.0.1\n"));
         assertTrue(y.contains("default-nameserver:"));
@@ -110,6 +111,30 @@ public class MihomoConfigBuilderTest {
         assertEquals(Arrays.asList("HK 01", "日本 02"), n);
         assertEquals(0, MihomoController.parseProviderNodes("{\"name\":\"sub\"}").size());
         assertNull(MihomoController.parseProviderNodes("not json"));
+    }
+
+    @Test
+    public void everyGroupFailsClosedWithRejectFirst() {
+        List<MihomoConfigBuilder.Entry> entries = Arrays.asList(
+                new MihomoConfigBuilder.Entry("acc_1", 20001, ""),
+                new MihomoConfigBuilder.Entry("acc_2", 20002, "n"));
+        String y = MihomoConfigBuilder.build("https://s", 19090, "k", entries, "http://127.0.0.1:1/");
+        int groups = y.split("    proxies:\\n      - REJECT\\n    use:\\n", -1).length - 1;
+        assertEquals(2, groups);
+        assertTrue(y.contains("url: \"http://127.0.0.1:1/\""));
+        assertFalse(y.contains("gstatic"));
+    }
+
+    @Test
+    public void parseNodeDelays() {
+        String json = "{\"proxies\":[{\"name\":\"a\",\"history\":[{\"delay\":50},{\"delay\":120}]},"
+                + "{\"name\":\"b\",\"history\":[{\"delay\":0}]},{\"name\":\"c\"},{\"name\":\"a\"}]}";
+        List<MihomoController.Node> n = MihomoController.parseProviderNodeInfo(json);
+        assertEquals(3, n.size());
+        assertEquals(120, n.get(0).delayMs);
+        assertEquals(0, n.get(1).delayMs);
+        assertEquals("c", n.get(2).name);
+        assertEquals(0, n.get(2).delayMs);
     }
 
     @Test

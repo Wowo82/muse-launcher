@@ -115,7 +115,10 @@ public final class MihomoCore {
                     break;
                 }
             }
-            if (!any) return;
+            if (!any) {
+                stop(); // 没有账号用内核了，别让它白白占着后台
+                return;
+            }
             ensureRunning(app, sub, snapshot);
         });
     }
@@ -137,18 +140,21 @@ public final class MihomoCore {
         File hashFile = new File(home, "config.hash");
         String yaml = MihomoConfigBuilder.build(subUrl, CONTROLLER_PORT, secret, entries);
         String hash = sha256(yaml);
+
+        boolean alive = MihomoController.alive(HOST, CONTROLLER_PORT, secret);
+        // 配置没变就不必再写盘 / 重载（onResume 会频繁调用到这里）
+        if (alive && cfg.isFile() && hash.equals(readText(hashFile))) {
+            return withSelections(waitForListeners(entries, null, 10_000), entries, secret);
+        }
         try {
             writeAtomic(cfg, yaml);
         } catch (IOException e) {
             return new Result(false, "write_config_failed: " + e.getMessage());
         }
-
-        boolean alive = MihomoController.alive(HOST, CONTROLLER_PORT, secret);
         if (alive) {
-            if (hash.equals(readText(hashFile))) return new Result(true, "");
             if (MihomoController.reload(HOST, CONTROLLER_PORT, secret, cfg.getAbsolutePath())) {
                 writeQuietly(hashFile, hash);
-                return waitForListeners(entries, null, 30_000);
+                return withSelections(waitForListeners(entries, null, 30_000), entries, secret);
             }
             // 热重载失败：能杀就杀掉重来，遗留进程（句柄丢失）则只能报错
             if (process == null) return new Result(false, "reload_failed" + logTail(home));
@@ -175,12 +181,30 @@ public final class MihomoCore {
             }
             if (MihomoController.alive(HOST, CONTROLLER_PORT, secret)) {
                 writeQuietly(hashFile, hash);
-                return waitForListeners(entries, process, deadline - System.currentTimeMillis());
+                return withSelections(
+                        waitForListeners(entries, process, deadline - System.currentTimeMillis()),
+                        entries, secret);
             }
             sleep(300);
         }
         stopLocked();
         return new Result(false, "timeout" + logTail(home));
+    }
+
+    /**
+     * 固定节点账号：组里默认是 REJECT（失败即断网），这里把它选到指定节点。
+     * 订阅刚加载时节点可能还没就绪，重试几次；一直选不上（节点已被订阅删除）就保持 REJECT。
+     */
+    private static Result withSelections(Result r, List<MihomoConfigBuilder.Entry> entries, String secret) {
+        if (!r.ok) return r;
+        for (MihomoConfigBuilder.Entry e : entries) {
+            if (!e.pinned()) continue;
+            for (int i = 0; i < 20; i++) {
+                if (MihomoController.selectProxy(HOST, CONTROLLER_PORT, secret, e.group, e.node)) break;
+                sleep(500);
+            }
+        }
+        return r;
     }
 
     private static Result waitForListeners(List<MihomoConfigBuilder.Entry> entries, Process p, long timeoutMs) {
@@ -221,6 +245,13 @@ public final class MihomoCore {
     /** 订阅里的节点名；内核未运行或订阅未加载时返回 null。 */
     public static List<String> fetchNodes(Context ctx) {
         return MihomoController.providerNodes(HOST, CONTROLLER_PORT, secret(ctx), MihomoConfigBuilder.PROVIDER);
+    }
+
+    /** 先对全部节点测速，再读回节点和延迟（延迟 0 = 不通 / 超时）。失败返回 null。 */
+    public static List<MihomoController.Node> fetchNodesWithDelay(Context ctx) {
+        String s = secret(ctx);
+        MihomoController.healthCheck(HOST, CONTROLLER_PORT, s, MihomoConfigBuilder.PROVIDER);
+        return MihomoController.providerNodeInfo(HOST, CONTROLLER_PORT, s, MihomoConfigBuilder.PROVIDER);
     }
 
     // ---------- 工具 ----------

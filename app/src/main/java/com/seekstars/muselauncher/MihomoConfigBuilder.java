@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 public final class MihomoConfigBuilder {
 
     public static final String PROVIDER = "sub";
+    public static final String DEFAULT_HEALTH_URL = "https://www.gstatic.com/generate_204";
     public static final int PORT_MIN = 20001;
     public static final int PORT_MAX = 20999;
 
@@ -35,6 +36,11 @@ public final class MihomoConfigBuilder {
             this.group = group;
             this.port = port;
             this.node = node == null ? "" : node;
+        }
+
+        /** 固定节点（相对于"自动选最低延迟"）。 */
+        public boolean pinned() {
+            return !node.isEmpty();
         }
     }
 
@@ -103,6 +109,20 @@ public final class MihomoConfigBuilder {
      * @param controllerPort external-controller 端口（仅回环）
      */
     public static String build(String subUrl, int controllerPort, String secret, List<Entry> entries) {
+        return build(subUrl, controllerPort, secret, entries, DEFAULT_HEALTH_URL);
+    }
+
+    /**
+     * 失败即断网（实测 mihomo v1.19）：策略组里一个可用节点都没有时，mihomo 会回落到 COMPATIBLE（= 直连），
+     * 订阅没加载 / 节点被订阅删掉时账号会悄悄暴露真实 IP。所以每个组都把 REJECT 放在第一位：
+     * 没有可用节点 → 默认落在 REJECT（拦截）；固定节点由 MihomoCore 在启动 / 重载后通过控制接口选中；
+     * 自动组靠 url-test 测速后切到最快的节点。
+     *
+     * @param healthUrl 测速地址（自动组和订阅健康检查共用）
+     */
+    public static String build(String subUrl, int controllerPort, String secret, List<Entry> entries,
+                               String healthUrl) {
+        String hurl = healthUrl == null || healthUrl.trim().isEmpty() ? DEFAULT_HEALTH_URL : healthUrl.trim();
         boolean hasSub = subUrl != null && !subUrl.trim().isEmpty();
         List<Entry> use = hasSub && entries != null ? entries : new ArrayList<Entry>();
 
@@ -135,7 +155,7 @@ public final class MihomoConfigBuilder {
             y.append("    interval: 3600\n");
             y.append("    health-check:\n");
             y.append("      enable: true\n");
-            y.append("      url: https://www.gstatic.com/generate_204\n");
+            y.append("      url: ").append(yamlQuote(hurl)).append('\n');
             y.append("      interval: 600\n");
             y.append("      lazy: true\n");
         }
@@ -147,16 +167,18 @@ public final class MihomoConfigBuilder {
             y.append("proxy-groups:\n");
             for (Entry e : use) {
                 y.append("  - name: ").append(e.group).append('\n');
-                if (e.node.isEmpty()) {
+                if (!e.pinned()) {
                     y.append("    type: url-test\n");
-                    y.append("    url: https://www.gstatic.com/generate_204\n");
+                    y.append("    url: ").append(yamlQuote(hurl)).append('\n');
                     y.append("    interval: 600\n");
                     y.append("    tolerance: 50\n");
-                    y.append("    lazy: true\n");
+                    y.append("    lazy: false\n");
                 } else {
                     y.append("    type: select\n");
                     y.append("    filter: ").append(yamlQuote("^" + regexEscape(e.node) + "$")).append('\n');
                 }
+                y.append("    proxies:\n");
+                y.append("      - REJECT\n");
                 y.append("    use:\n");
                 y.append("      - ").append(PROVIDER).append('\n');
             }

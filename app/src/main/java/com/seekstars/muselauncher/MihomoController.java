@@ -232,6 +232,72 @@ public final class MihomoController {
         }
     }
 
+    /** 选中 select 组的某个节点（节点不在组内时 mihomo 返回 400，保持 REJECT 兜底）。 */
+    public static boolean selectProxy(String host, int port, String secret, String group, String node) {
+        try {
+            String body = new JSONObject().put("name", node).toString();
+            return request("PUT", host, port, "/proxies/" + group, body, secret, 5000).ok();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 立即对 provider 全部节点测速（阻塞到测完，结果进入各节点 history）。 */
+    public static boolean healthCheck(String host, int port, String secret, String provider) {
+        try {
+            return request("GET", host, port, "/providers/proxies/" + provider + "/healthcheck",
+                    null, secret, 40_000).ok();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 节点名 + 最近一次测速延迟（毫秒；0 表示超时 / 不通 / 还没测）。 */
+    public static final class Node {
+        public final String name;
+        public final int delayMs;
+
+        public Node(String name, int delayMs) {
+            this.name = name;
+            this.delayMs = delayMs;
+        }
+    }
+
+    /** 读取 provider 里的节点（含最近延迟）；失败返回 null。 */
+    public static List<Node> providerNodeInfo(String host, int port, String secret, String provider) {
+        try {
+            Response r = request("GET", host, port, "/providers/proxies/" + provider, null, secret, 5000);
+            return r.code == 200 ? parseProviderNodeInfo(r.body) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static List<Node> parseProviderNodeInfo(String json) {
+        List<Node> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONObject(json).optJSONArray("proxies");
+            if (arr == null) return out;
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String name = o.optString("name", "");
+                if (name.isEmpty() || !seen.add(name)) continue;
+                int delay = 0;
+                JSONArray h = o.optJSONArray("history");
+                if (h != null && h.length() > 0) {
+                    JSONObject last = h.optJSONObject(h.length() - 1);
+                    if (last != null) delay = Math.max(last.optInt("delay", 0), 0);
+                }
+                out.add(new Node(name, delay));
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        return out;
+    }
+
     /** 读取 provider 里的节点名；失败返回 null。 */
     public static List<String> providerNodes(String host, int port, String secret, String provider) {
         try {

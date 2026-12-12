@@ -204,3 +204,5 @@ adb shell am start -n com.seekstars.muselauncher/.MainActivity \
 ```
 
 没执行时照常能编译，只是配置页会提示"此版本未内置内核"。升级内核：改脚本里的 `VERSION` 与 `SHA256`。
+
+内置内核的安全约定：每个账号的策略组都把 `REJECT` 放在第一位，订阅没加载或所选节点被订阅删除时流量会被拦截，**不会回落直连**（实测 mihomo 的空策略组默认走 COMPATIBLE=直连，会泄露真实 IP）。

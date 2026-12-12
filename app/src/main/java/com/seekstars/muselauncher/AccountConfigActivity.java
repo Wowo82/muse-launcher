@@ -71,6 +71,7 @@ public class AccountConfigActivity extends AppCompatActivity {
     private TextView coreRefresh;
     private TextView coreStatus;
     private final List<String> coreNodes = new ArrayList<>();
+    private final java.util.Map<String, Integer> coreDelays = new java.util.HashMap<>();
     private boolean coreBusy;
     private TextView testStatus;
 
@@ -517,7 +518,7 @@ public class AccountConfigActivity extends AppCompatActivity {
         pendingPreview = null;
         pendingClear = false;
         setResult(RESULT_OK, new Intent().putExtra("account_id", account.id));
-        if (coreOn) MihomoCore.ensureRunningAsync(this, store);
+        MihomoCore.ensureRunningAsync(this, store);
         ShortcutsHelper.refresh(this, account, AvatarStore.shortcutIcon(this, account));
         updateTile();
         return true;
@@ -815,7 +816,12 @@ public class AccountConfigActivity extends AppCompatActivity {
     private void bindCoreNodes(String selected) {
         List<String> items = new ArrayList<>();
         items.add(getString(R.string.config_core_auto));
-        items.addAll(coreNodes);
+        for (String n : coreNodes) {
+            Integer d = coreDelays.get(n);
+            if (d == null) items.add(n);
+            else if (d > 0) items.add(n + "  ·  " + d + " ms");
+            else items.add(n + "  ·  ✕");
+        }
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         coreNodeSpinner.setAdapter(adapter);
@@ -852,12 +858,12 @@ public class AccountConfigActivity extends AppCompatActivity {
         final android.content.Context app = getApplicationContext();
         MihomoCore.runOnCoreThread(() -> {
             MihomoCore.Result r = MihomoCore.ensureRunning(app, url, list);
-            List<String> nodes = null;
+            List<MihomoController.Node> nodes = null;
             if (r.ok) {
                 MihomoCore.refreshSubscription(app);
-                nodes = MihomoCore.fetchNodes(app);
+                nodes = MihomoCore.fetchNodesWithDelay(app);
             }
-            final List<String> result = nodes;
+            final List<MihomoController.Node> result = nodes;
             runOnUiThread(() -> {
                 coreBusy = false;
                 coreRefresh.setEnabled(true);
@@ -868,7 +874,11 @@ public class AccountConfigActivity extends AppCompatActivity {
                     coreStatus.setText(R.string.config_core_nodes_none);
                 } else {
                     coreNodes.clear();
-                    coreNodes.addAll(result);
+                    coreDelays.clear();
+                    for (MihomoController.Node n : result) {
+                        coreNodes.add(n.name);
+                        coreDelays.put(n.name, n.delayMs);
+                    }
                     bindCoreNodes(keep);
                     coreStatus.setText(getString(R.string.config_core_nodes_fmt, result.size()));
                 }
