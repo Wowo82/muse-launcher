@@ -29,6 +29,7 @@ public class AccountsStore {
     private static final String KEY_SHARED_SPACE_ENABLED = "shared_space_enabled_v2";
     private static final String KEY_SHARED_AUTO_ARCHIVE = "shared_space_auto_archive";
     private static final String KEY_LANGUAGE = "app_language";
+    private static final String KEY_CORE_SUB = "core_subscription";
 
     private final KeyValueStore prefs;
     private final ProxyCrypto proxyCrypto;
@@ -137,6 +138,7 @@ public class AccountsStore {
             c.hasImage = a.hasImage;
             c.shortcutToken = a.shortcutToken;
             c.proxy = toPersistedProxy(a.proxy);
+            c.coreNode = a.coreNode;
             c.tags = a.tags != null ? new ArrayList<>(a.tags) : new ArrayList<>();
             copies.add(c);
         }
@@ -287,7 +289,9 @@ public class AccountsStore {
                 existing.avatar = src.avatar == null || src.avatar.isEmpty() ? "m" : src.avatar;
                 existing.hasImage = false;
                 existing.shortcutToken = null;
-                existing.proxy = src.proxy == null ? "" : src.proxy;
+                existing.coreNode = src.coreNode;
+                // 内核账号的监听端口是本机分配的，导入后清空，由 MihomoConfigBuilder.assignPorts 重新分配
+                existing.proxy = src.coreNode != null || src.proxy == null ? "" : src.proxy;
                 existing.tags = src.tags != null ? new ArrayList<>(src.tags) : new ArrayList<>();
                 count++;
                 continue;
@@ -302,7 +306,8 @@ public class AccountsStore {
             a.avatar = src.avatar == null || src.avatar.isEmpty() ? "m" : src.avatar;
             a.hasImage = false;
             a.shortcutToken = null;
-            a.proxy = src.proxy == null ? "" : src.proxy;
+            a.coreNode = src.coreNode;
+            a.proxy = src.coreNode != null || src.proxy == null ? "" : src.proxy;
             a.tags = src.tags != null ? new ArrayList<>(src.tags) : new ArrayList<>();
             accounts.add(a);
             count++;
@@ -423,5 +428,29 @@ public class AccountsStore {
 
     public synchronized void setLanguage(String language) {
         prefs.putString(KEY_LANGUAGE, LocaleHelper.normalize(language));
+    }
+
+    /**
+     * 内置内核的订阅地址（全局一份）。订阅链接等同密码，和代理账密一样走 Keystore 加密；
+     * 加密不可用时退回明文（与 toPersistedProxy 一致）。
+     */
+    public synchronized String getSubscriptionUrl() {
+        String raw = prefs.getString(KEY_CORE_SUB, "");
+        if (raw == null || raw.isEmpty()) return "";
+        if (ProxyCrypto.isEncrypted(raw)) {
+            String plain = proxyCrypto.decrypt(raw);
+            return plain == null ? "" : plain;
+        }
+        return raw;
+    }
+
+    public synchronized void setSubscriptionUrl(String url) {
+        String v = url == null ? "" : url.trim();
+        if (v.isEmpty()) {
+            prefs.putString(KEY_CORE_SUB, "");
+            return;
+        }
+        String enc = proxyCrypto.encrypt(v);
+        prefs.putString(KEY_CORE_SUB, enc != null ? enc : v);
     }
 }

@@ -18,7 +18,10 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -58,6 +61,17 @@ public class AccountConfigActivity extends AppCompatActivity {
     private EditText tagsInput;
     private TextView detectBtn;
     private TextView testBtn;
+
+    // 内置 mihomo 内核（仅账号模式）
+    private View coreCard;
+    private View coreBox;
+    private CheckBox coreEnable;
+    private EditText coreSub;
+    private Spinner coreNodeSpinner;
+    private TextView coreRefresh;
+    private TextView coreStatus;
+    private final List<String> coreNodes = new ArrayList<>();
+    private boolean coreBusy;
     private TextView testStatus;
 
     /** 头像图片草稿：选择后仅驻内存预览，点保存才写盘（失败/取消不污染正在使用的配置） */
@@ -169,6 +183,7 @@ public class AccountConfigActivity extends AppCompatActivity {
             String uri = savedInstanceState.getString("avatar_import_uri");
             if (uri != null) avatarInput.post(() -> onImagePicked(Uri.parse(uri)));
         }
+        setupCore();
         updateTile();
         avatarInput.addTextChangedListener(new TextWatcher() {
             @Override
@@ -445,6 +460,7 @@ public class AccountConfigActivity extends AppCompatActivity {
                     Account member = store.findById(mid);
                     if (member != null && !TextUtils.equals(proxy, member.proxy != null ? member.proxy : "")) {
                         member.proxy = proxy;
+                        member.coreNode = null;
                         anyMemberChanged = true;
                     }
                 }
@@ -478,6 +494,13 @@ public class AccountConfigActivity extends AppCompatActivity {
         }
         account.avatar = avatar;
         if (!name.isEmpty()) account.name = name.length() > 16 ? name.substring(0, 16) : name;
+        boolean coreOn = isCoreOn();
+        if (coreOn && coreSub.getText().toString().trim().isEmpty()) {
+            Toast.makeText(this, R.string.config_core_need_sub, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        if (coreOn) store.setSubscriptionUrl(coreSub.getText().toString());
+        account.coreNode = coreOn ? selectedCoreNode() : null;
         account.proxy = proxy;
         account.tags = tags;
         if (!store.save()) {
@@ -494,6 +517,7 @@ public class AccountConfigActivity extends AppCompatActivity {
         pendingPreview = null;
         pendingClear = false;
         setResult(RESULT_OK, new Intent().putExtra("account_id", account.id));
+        if (coreOn) MihomoCore.ensureRunningAsync(this, store);
         ShortcutsHelper.refresh(this, account, AvatarStore.shortcutIcon(this, account));
         updateTile();
         return true;
@@ -502,6 +526,39 @@ public class AccountConfigActivity extends AppCompatActivity {
     // ---------- 代理测活 ----------
 
     private void testProxy() {
+        if (testing) return;
+        if (!isCoreOn()) {
+            runProxyTest();
+            return;
+        }
+        // 内核代理：先确保内核按当前（未保存的）设置运行，再测
+        if (coreBusy) return;
+        final String url = coreSub.getText().toString().trim();
+        if (url.isEmpty()) {
+            testStatus.setText(R.string.config_core_need_sub);
+            return;
+        }
+        coreBusy = true;
+        testBtn.setEnabled(false);
+        testStatus.setText(R.string.config_core_loading);
+        final List<Account> list = provisionalAccounts();
+        final android.content.Context app = getApplicationContext();
+        MihomoCore.runOnCoreThread(() -> {
+            MihomoCore.Result r = MihomoCore.ensureRunning(app, url, list);
+            runOnUiThread(() -> {
+                coreBusy = false;
+                testBtn.setEnabled(true);
+                if (isFinishing() || isDestroyed()) return;
+                if (r.ok) {
+                    runProxyTest();
+                } else {
+                    testStatus.setText(coreErrorText(r.message));
+                }
+            });
+        });
+    }
+
+    private void runProxyTest() {
         if (testing) return;
         final String proxy = proxyInput.getText().toString().trim();
         if (proxy.isEmpty()) {
@@ -685,5 +742,143 @@ public class AccountConfigActivity extends AppCompatActivity {
         } else {
             testStatus.setText(getString(R.string.config_proxy_fail) + err);
         }
+    }
+
+    // ---------- 内置 mihomo 内核 ----------
+
+    private void setupCore() {
+        coreCard = findViewById(R.id.cfgCoreCard);
+        if (isPoolMode) {
+            coreCard.setVisibility(View.GONE);
+            return;
+        }
+        coreBox = findViewById(R.id.cfgCoreBox);
+        coreEnable = findViewById(R.id.cfgCoreEnable);
+        coreSub = findViewById(R.id.cfgCoreSub);
+        coreNodeSpinner = findViewById(R.id.cfgCoreNode);
+        coreRefresh = findViewById(R.id.cfgCoreRefresh);
+        coreStatus = findViewById(R.id.cfgCoreStatus);
+
+        final boolean bundled = MihomoCore.isBundled(this);
+        coreSub.setText(store.getSubscriptionUrl());
+        String cur = account.coreNode != null ? account.coreNode : "";
+        coreNodes.clear();
+        if (!cur.isEmpty()) coreNodes.add(cur);
+        bindCoreNodes(cur);
+
+        boolean on = account.coreNode != null && bundled;
+        coreEnable.setChecked(on);
+        applyCoreMode(on);
+        if (!bundled) {
+            coreEnable.setEnabled(false);
+            coreStatus.setText(R.string.config_core_missing);
+            coreBox.setVisibility(View.VISIBLE);
+            coreSub.setEnabled(false);
+            coreRefresh.setEnabled(false);
+            coreNodeSpinner.setEnabled(false);
+        }
+        coreEnable.setOnCheckedChangeListener((b, checked) -> {
+            if (checked) {
+                // 立刻分配本账号的监听端口，代理框显示 http://127.0.0.1:端口
+                Account tmp = new Account(account.id, account.name);
+                tmp.coreNode = "";
+                tmp.proxy = MihomoConfigBuilder.portOf(account.proxy) > 0 ? account.proxy : "";
+                List<Account> list = new ArrayList<>();
+                for (Account a : store.all()) if (a.id != account.id) list.add(a);
+                list.add(tmp);
+                MihomoConfigBuilder.assignPorts(list);
+                proxyInput.setText(tmp.proxy);
+            } else if (MihomoConfigBuilder.portOf(proxyInput.getText().toString()) > 0) {
+                proxyInput.setText("");
+            }
+            applyCoreMode(checked);
+        });
+        coreRefresh.setOnClickListener(v -> refreshCore());
+    }
+
+    private void applyCoreMode(boolean on) {
+        coreBox.setVisibility(on || !MihomoCore.isBundled(this) ? View.VISIBLE : View.GONE);
+        proxyInput.setEnabled(!on);
+        detectBtn.setEnabled(!on && ProxyHelper.supported());
+    }
+
+    private boolean isCoreOn() {
+        return !isPoolMode && coreEnable != null && coreEnable.isChecked() && MihomoCore.isBundled(this);
+    }
+
+    /** 空串 = 自动；其它 = 节点名。 */
+    private String selectedCoreNode() {
+        int pos = coreNodeSpinner.getSelectedItemPosition();
+        return pos <= 0 || pos > coreNodes.size() ? "" : coreNodes.get(pos - 1);
+    }
+
+    private void bindCoreNodes(String selected) {
+        List<String> items = new ArrayList<>();
+        items.add(getString(R.string.config_core_auto));
+        items.addAll(coreNodes);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        coreNodeSpinner.setAdapter(adapter);
+        int idx = selected == null || selected.isEmpty() ? 0 : coreNodes.indexOf(selected) + 1;
+        coreNodeSpinner.setSelection(Math.max(idx, 0));
+    }
+
+    /** 其它账号 + 当前页面（未保存的）设置，用来让内核先按这份配置跑起来。 */
+    private List<Account> provisionalAccounts() {
+        List<Account> list = new ArrayList<>();
+        for (Account a : store.all()) if (a.id != account.id) list.add(a);
+        if (isCoreOn()) {
+            Account tmp = new Account(account.id, account.name);
+            tmp.coreNode = selectedCoreNode();
+            tmp.proxy = proxyInput.getText().toString().trim();
+            list.add(tmp);
+        }
+        return list;
+    }
+
+    private void refreshCore() {
+        if (coreBusy) return;
+        final String url = coreSub.getText().toString().trim();
+        if (url.isEmpty()) {
+            coreStatus.setText(R.string.config_core_need_sub);
+            return;
+        }
+        store.setSubscriptionUrl(url);
+        coreBusy = true;
+        coreRefresh.setEnabled(false);
+        coreStatus.setText(R.string.config_core_loading);
+        final List<Account> list = provisionalAccounts();
+        final String keep = selectedCoreNode();
+        final android.content.Context app = getApplicationContext();
+        MihomoCore.runOnCoreThread(() -> {
+            MihomoCore.Result r = MihomoCore.ensureRunning(app, url, list);
+            List<String> nodes = null;
+            if (r.ok) {
+                MihomoCore.refreshSubscription(app);
+                nodes = MihomoCore.fetchNodes(app);
+            }
+            final List<String> result = nodes;
+            runOnUiThread(() -> {
+                coreBusy = false;
+                coreRefresh.setEnabled(true);
+                if (isFinishing() || isDestroyed()) return;
+                if (!r.ok) {
+                    coreStatus.setText(coreErrorText(r.message));
+                } else if (result == null || result.isEmpty()) {
+                    coreStatus.setText(R.string.config_core_nodes_none);
+                } else {
+                    coreNodes.clear();
+                    coreNodes.addAll(result);
+                    bindCoreNodes(keep);
+                    coreStatus.setText(getString(R.string.config_core_nodes_fmt, result.size()));
+                }
+            });
+        });
+    }
+
+    private String coreErrorText(String message) {
+        if (message.startsWith("core_missing")) return getString(R.string.config_core_missing);
+        if (message.startsWith("no_subscription")) return getString(R.string.config_core_need_sub);
+        return getString(R.string.config_core_fail, message);
     }
 }

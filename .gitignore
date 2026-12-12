@@ -18,3 +18,6 @@ local.properties
 .externalNativeBuild/
 .cxx/
 .DS_Store
+
+# 内置 mihomo 内核（由 scripts/fetch-mihomo.sh 下载，不入库）
+app/src/main/jniLibs/

@@ -395,6 +395,8 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         store = new AccountsStore(this);
+        MihomoCore.prepare(store);
+        MihomoCore.ensureRunningAsync(this, store);
         darkTheme = store.isDarkTheme();
         AppCompatDelegate.setDefaultNightMode(
                 darkTheme ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
@@ -2195,6 +2197,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
         inBackground = false;
+        MihomoCore.ensureRunningAsync(this, store);
         cancelDelayedEviction();
         resumeWebViewTimersIfNeeded();
     }

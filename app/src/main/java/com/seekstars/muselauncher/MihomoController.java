@@ -1,11 +1,16 @@
 package com.seekstars.muselauncher;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -123,37 +128,136 @@ public final class MihomoController {
         return m.find() ? m.group(1) : "";
     }
 
-    // ---------- 极简 HTTP GET ----------
+    // ---------- 极简 HTTP 客户端（原始 Socket，HTTP/1.0） ----------
+
+    /** 响应：状态码 + 响应体（解析失败 code = -1）。 */
+    static final class Response {
+        final int code;
+        final String body;
+
+        Response(int code, String body) {
+            this.code = code;
+            this.body = body == null ? "" : body;
+        }
+
+        boolean ok() {
+            return code >= 200 && code < 300;
+        }
+    }
 
     /** 200 返回响应体，其它状态码（含 401）返回 null。 */
     static String get(String host, int port, String path, String secret) throws Exception {
+        Response r = request("GET", host, port, path, null, secret, READ_TIMEOUT_MS);
+        return r.code == 200 ? r.body : null;
+    }
+
+    /**
+     * @param readTimeoutMs 读超时。重载配置 / 更新订阅会阻塞到 mihomo 拉完订阅，需要给足时间。
+     */
+    static Response request(String method, String host, int port, String path, String body,
+                            String secret, int readTimeoutMs) throws Exception {
+        byte[] payload = body == null ? null : body.getBytes(StandardCharsets.UTF_8);
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
-            s.setSoTimeout(READ_TIMEOUT_MS);
+            s.setSoTimeout(readTimeoutMs);
             StringBuilder req = new StringBuilder()
-                    .append("GET ").append(path).append(" HTTP/1.0\r\n")
+                    .append(method).append(' ').append(path).append(" HTTP/1.0\r\n")
                     .append("Host: ").append(host).append(':').append(port).append("\r\n")
                     .append("Accept: application/json\r\n");
             if (secret != null && !secret.isEmpty()) {
                 req.append("Authorization: Bearer ").append(secret).append("\r\n");
             }
+            if (payload != null) {
+                req.append("Content-Type: application/json\r\n")
+                        .append("Content-Length: ").append(payload.length).append("\r\n");
+            }
             req.append("\r\n");
             OutputStream out = s.getOutputStream();
             out.write(req.toString().getBytes(StandardCharsets.UTF_8));
+            if (payload != null) out.write(payload);
             out.flush();
-            return parseResponse(readAll(s.getInputStream()));
+            return parseFullResponse(readAll(s.getInputStream()));
         }
     }
 
-    static String parseResponse(byte[] raw) {
-        if (raw == null || raw.length == 0) return null;
+    static Response parseFullResponse(byte[] raw) {
+        if (raw == null || raw.length == 0) return new Response(-1, "");
         String text = new String(raw, StandardCharsets.UTF_8);
         int headEnd = text.indexOf("\r\n\r\n");
-        if (headEnd < 0) return null;
-        String status = text.substring(0, text.indexOf("\r\n"));
-        String[] parts = status.split(" ");
-        if (parts.length < 2 || !"200".equals(parts[1])) return null;
-        return text.substring(headEnd + 4);
+        int lineEnd = text.indexOf("\r\n");
+        if (headEnd < 0 || lineEnd < 0) return new Response(-1, "");
+        String[] parts = text.substring(0, lineEnd).split(" ");
+        if (parts.length < 2) return new Response(-1, "");
+        int code;
+        try {
+            code = Integer.parseInt(parts[1]);
+        } catch (NumberFormatException e) {
+            return new Response(-1, "");
+        }
+        return new Response(code, text.substring(headEnd + 4));
+    }
+
+    static String parseResponse(byte[] raw) {
+        Response r = parseFullResponse(raw);
+        return r.code == 200 ? r.body : null;
+    }
+
+    // ---------- 内置内核管理用接口 ----------
+
+    /** /version 返回 200 即视为 controller 存活。 */
+    public static boolean alive(String host, int port, String secret) {
+        try {
+            return request("GET", host, port, "/version", null, secret, READ_TIMEOUT_MS).code == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 让内核重新加载磁盘上的配置文件（mihomo 要求路径在其 home 目录内）。 */
+    public static boolean reload(String host, int port, String secret, String configPath) {
+        try {
+            String body = new JSONObject().put("path", configPath).toString();
+            return request("PUT", host, port, "/configs?force=true", body, secret, 60_000).ok();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 立即更新某个 proxy-provider（即重新拉订阅）。阻塞到内核拉取完成。 */
+    public static boolean updateProvider(String host, int port, String secret, String provider) {
+        try {
+            return request("PUT", host, port, "/providers/proxies/" + provider, null, secret, 60_000).ok();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 读取 provider 里的节点名；失败返回 null。 */
+    public static List<String> providerNodes(String host, int port, String secret, String provider) {
+        try {
+            Response r = request("GET", host, port, "/providers/proxies/" + provider, null, secret, 5000);
+            return r.code == 200 ? parseProviderNodes(r.body) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** {"proxies":[{"name":"..."},...]} → 节点名列表（保持订阅顺序、去重、忽略空名）。 */
+    static List<String> parseProviderNodes(String json) {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONObject(json).optJSONArray("proxies");
+            if (arr == null) return out;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String name = o.optString("name", "");
+                if (!name.isEmpty() && !out.contains(name)) out.add(name);
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        return out;
     }
 
     private static byte[] readAll(InputStream in) throws Exception {

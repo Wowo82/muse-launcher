@@ -133,6 +133,17 @@
     <string name="config_proxy">Proxy</string>
     <string name="config_proxy_ph">e.g. 127.0.0.1:7890 or socks5://127.0.0.1:1080</string>
     <string name="config_proxy_hint">Leave blank to use system network. Supports http / https / socks5.</string>
+    <string name="config_core_enable">Use built-in mihomo (subscription)</string>
+    <string name="config_core_hint">Bundles the mihomo core. Each account gets its own local port bound to a subscription node, so accounts can exit from different nodes.</string>
+    <string name="config_core_sub_ph">Subscription URL (Clash / base64 links)</string>
+    <string name="config_core_refresh">Update &amp; load nodes</string>
+    <string name="config_core_auto">Auto (lowest latency)</string>
+    <string name="config_core_loading">Starting core and fetching the subscription…</string>
+    <string name="config_core_nodes_fmt">Loaded %1$d nodes</string>
+    <string name="config_core_nodes_none">Core is running but the subscription has no nodes yet. Check the URL and try again.</string>
+    <string name="config_core_missing">This build does not include the mihomo core (arm64 devices only).</string>
+    <string name="config_core_need_sub">Enter a subscription URL first.</string>
+    <string name="config_core_fail">Core failed: %1$s</string>
     <string name="config_proxy_detect">Detect</string>
     <string name="config_proxy_detecting">Detecting local Clash ports…</string>
     <string name="config_proxy_saved">Saved to account</string>

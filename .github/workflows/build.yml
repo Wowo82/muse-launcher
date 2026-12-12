@@ -24,6 +24,9 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
 
+      - name: Fetch bundled mihomo core
+        run: ./scripts/fetch-mihomo.sh
+
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 

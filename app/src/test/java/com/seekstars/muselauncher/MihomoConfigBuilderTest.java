@@ -1,0 +1,130 @@
+package com.seekstars.muselauncher;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/** 内置内核：配置生成、端口分配、账号字段序列化。 */
+public class MihomoConfigBuilderTest {
+
+    private static Account core(long id, String node, String proxy) {
+        Account a = new Account(id, "A" + id);
+        a.coreNode = node;
+        a.proxy = proxy;
+        return a;
+    }
+
+    @Test
+    public void portOfOnlyAcceptsLoopbackHttp() {
+        assertEquals(20001, MihomoConfigBuilder.portOf("http://127.0.0.1:20001"));
+        assertEquals(20001, MihomoConfigBuilder.portOf(" http://127.0.0.1:20001/ "));
+        assertEquals(0, MihomoConfigBuilder.portOf("socks5://127.0.0.1:20001"));
+        assertEquals(0, MihomoConfigBuilder.portOf("http://10.0.0.1:20001"));
+        assertEquals(0, MihomoConfigBuilder.portOf("http://u:p@127.0.0.1:20001"));
+        assertEquals(0, MihomoConfigBuilder.portOf(""));
+        assertEquals(0, MihomoConfigBuilder.portOf(null));
+    }
+
+    @Test
+    public void assignPortsKeepsValidAndFixesConflicts() {
+        Account keep = core(1, "", "http://127.0.0.1:20005");
+        Account fresh = core(2, "", "");
+        Account dup = core(3, "x", "http://127.0.0.1:20005");
+        Account outOfRange = core(4, "", "http://127.0.0.1:7890");
+        Account plain = core(5, null, "http://1.2.3.4:8080");
+        List<Account> list = new ArrayList<>(Arrays.asList(keep, fresh, dup, outOfRange, plain));
+
+        assertTrue(MihomoConfigBuilder.assignPorts(list));
+        assertEquals("http://127.0.0.1:20005", keep.proxy);
+        assertEquals("http://127.0.0.1:20001", fresh.proxy);
+        assertEquals("http://127.0.0.1:20002", dup.proxy);
+        assertEquals("http://127.0.0.1:20003", outOfRange.proxy);
+        assertEquals("http://1.2.3.4:8080", plain.proxy); // 非内核账号不动
+        // 再跑一次应当稳定
+        assertFalse(MihomoConfigBuilder.assignPorts(list));
+    }
+
+    @Test
+    public void entriesSkipNonCoreAndInvalidPorts() {
+        List<Account> list = Arrays.asList(
+                core(1, "", "http://127.0.0.1:20001"),
+                core(2, null, "http://127.0.0.1:20002"),
+                core(3, "n", ""));
+        List<MihomoConfigBuilder.Entry> e = MihomoConfigBuilder.entriesFor(list);
+        assertEquals(1, e.size());
+        assertEquals("acc_1", e.get(0).group);
+        assertEquals(20001, e.get(0).port);
+    }
+
+    @Test
+    public void buildAutoAndPinnedGroups() {
+        List<MihomoConfigBuilder.Entry> entries = Arrays.asList(
+                new MihomoConfigBuilder.Entry("acc_1", 20001, ""),
+                new MihomoConfigBuilder.Entry("acc_2", 20002, "HK | 01 (IPLC)"));
+        String y = MihomoConfigBuilder.build("https://example.com/sub?token=a\"b", 19090, "s3c", entries);
+
+        assertTrue(y.contains("external-controller: 127.0.0.1:19090\n"));
+        assertTrue(y.contains("secret: \"s3c\"\n"));
+        assertTrue(y.contains("    url: \"https://example.com/sub?token=a\\\"b\"\n"));
+        assertTrue(y.contains("  - name: acc_1\n    type: url-test\n"));
+        assertTrue(y.contains("  - name: acc_2\n    type: select\n    filter: \"^HK \\\\| 01 \\\\(IPLC\\\\)$\"\n"));
+        assertTrue(y.contains("    port: 20002\n    proxy: acc_2\n"));
+        assertTrue(y.contains("    listen: 127.0.0.1\n"));
+        assertTrue(y.contains("default-nameserver:"));
+        assertTrue(y.endsWith("rules:\n  - MATCH,DIRECT\n"));
+    }
+
+    @Test
+    public void buildWithoutSubscriptionHasNoGroups() {
+        List<MihomoConfigBuilder.Entry> entries = Arrays.asList(
+                new MihomoConfigBuilder.Entry("acc_1", 20001, ""));
+        String y = MihomoConfigBuilder.build("  ", 19090, "k", entries);
+        assertFalse(y.contains("proxy-providers"));
+        assertTrue(y.contains("proxy-groups: []\n"));
+        assertTrue(y.contains("listeners: []\n"));
+    }
+
+    @Test
+    public void escapes() {
+        assertEquals("\"a\\\\b\\\"c\\nd\"", MihomoConfigBuilder.yamlQuote("a\\b\"c\nd"));
+        assertEquals("\\[A\\]\\.\\*\\+\\?\\(\\)\\|\\{\\}\\^\\$\\\\",
+                MihomoConfigBuilder.regexEscape("[A].*+?()|{}^$\\"));
+        assertEquals("日本 01", MihomoConfigBuilder.regexEscape("日本 01"));
+    }
+
+    @Test
+    public void parseProviderNodes() {
+        String json = "{\"name\":\"sub\",\"proxies\":[{\"name\":\"HK 01\",\"type\":\"Vmess\"},"
+                + "{\"name\":\"日本 02\",\"type\":\"Trojan\"},{\"name\":\"HK 01\"},{\"type\":\"x\"}],"
+                + "\"vehicleType\":\"HTTP\"}";
+        List<String> n = MihomoController.parseProviderNodes(json);
+        assertNotNull(n);
+        assertEquals(Arrays.asList("HK 01", "日本 02"), n);
+        assertEquals(0, MihomoController.parseProviderNodes("{\"name\":\"sub\"}").size());
+        assertNull(MihomoController.parseProviderNodes("not json"));
+    }
+
+    @Test
+    public void accountCodecRoundTripsCoreNode() {
+        Account a = core(1, "HK 01", "http://127.0.0.1:20001");
+        Account auto = core(2, "", "http://127.0.0.1:20002");
+        Account plain = core(3, null, "http://1.2.3.4:8080");
+        String json = AccountJsonCodec.toJson(Arrays.asList(a, auto, plain));
+        List<Account> back = AccountJsonCodec.fromJsonOrNull(json);
+        assertNotNull(back);
+        assertEquals("HK 01", back.get(0).coreNode);
+        assertEquals("", back.get(1).coreNode);
+        assertNull(back.get(2).coreNode);
+        // 老数据（没有 core_node 字段）应读成未启用
+        List<Account> old = AccountJsonCodec.fromJsonOrNull("[{\"id\":9,\"name\":\"x\",\"proxy\":\"\"}]");
+        assertNull(old.get(0).coreNode);
+    }
+}
