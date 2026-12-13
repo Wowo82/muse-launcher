@@ -28,7 +28,21 @@ jobs:
         run: ./scripts/fetch-mihomo.sh
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-test.log"
+          RC=${PIPESTATUS[0]}
+          set -e
+          if [ "$RC" -ne 0 ]; then
+            # 把编译错误 / 失败的测试打成注解，不用翻完整日志也能看到原因
+            grep -E '\.java:[0-9]+: error:' "$RUNNER_TEMP/gradle-test.log" | head -20 | while IFS= read -r l; do
+              echo "::error::${l:0:400}"
+            done
+            grep -E ' FAILED$|AssertionError|What went wrong' -A2 "$RUNNER_TEMP/gradle-test.log" | head -30 | while IFS= read -r l; do
+              echo "::error::${l:0:300}"
+            done
+            exit "$RC"
+          fi
 
       - name: Prepare fixed signing key
         env:
