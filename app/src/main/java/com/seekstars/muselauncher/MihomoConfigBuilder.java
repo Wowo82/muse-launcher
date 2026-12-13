@@ -16,7 +16,6 @@ import java.util.regex.Pattern;
  */
 public final class MihomoConfigBuilder {
 
-    public static final String PROVIDER = "sub";
     public static final String DEFAULT_HEALTH_URL = "https://www.gstatic.com/generate_204";
     public static final int PORT_MIN = 20001;
     public static final int PORT_MAX = 20999;
@@ -40,7 +39,7 @@ public final class MihomoConfigBuilder {
 
         /** 固定节点（相对于"自动选最低延迟"）。 */
         public boolean pinned() {
-            return !node.isEmpty();
+            return MihomoNodeRef.parse(node).pinned();
         }
     }
 
@@ -104,26 +103,43 @@ public final class MihomoConfigBuilder {
         return changed;
     }
 
-    /**
-     * @param subUrl         订阅地址；空则不生成 provider 与策略组（只剩一个空壳内核）
-     * @param controllerPort external-controller 端口（仅回环）
-     */
+    /** 单订阅便捷重载（id 固定为 s1），主要给测试用。 */
     public static String build(String subUrl, int controllerPort, String secret, List<Entry> entries) {
-        return build(subUrl, controllerPort, secret, entries, DEFAULT_HEALTH_URL);
+        return build(singleSub(subUrl), controllerPort, secret, entries, DEFAULT_HEALTH_URL);
+    }
+
+    public static String build(String subUrl, int controllerPort, String secret, List<Entry> entries,
+                               String healthUrl) {
+        return build(singleSub(subUrl), controllerPort, secret, entries, healthUrl);
+    }
+
+    private static List<MihomoSub> singleSub(String url) {
+        List<MihomoSub> l = new ArrayList<>();
+        if (url != null && !url.trim().isEmpty()) l.add(new MihomoSub("s1", "", url));
+        return l;
     }
 
     /**
      * 失败即断网（实测 mihomo v1.19）：策略组里一个可用节点都没有时，mihomo 会回落到 COMPATIBLE（= 直连），
      * 订阅没加载 / 节点被订阅删掉时账号会悄悄暴露真实 IP。所以每个组都把 REJECT 放在第一位：
      * 没有可用节点 → 默认落在 REJECT（拦截）；固定节点由 MihomoCore 在启动 / 重载后通过控制接口选中；
-     * 自动组靠 url-test 测速后切到最快的节点。
+     * 自动组靠 url-test 测速后切到最快的节点。账号引用了已被删除的订阅时，该账号的组只有 REJECT。
      *
+     * 多订阅：每个订阅一个 proxy-provider（名字就是订阅 id）。账号可以指定某个订阅，也可以跨全部订阅。
+     *
+     * @param subs      订阅列表；为空则不生成 provider 与策略组（只剩一个空壳内核）
      * @param healthUrl 测速地址（自动组和订阅健康检查共用）
      */
-    public static String build(String subUrl, int controllerPort, String secret, List<Entry> entries,
+    public static String build(List<MihomoSub> subs, int controllerPort, String secret, List<Entry> entries,
                                String healthUrl) {
         String hurl = healthUrl == null || healthUrl.trim().isEmpty() ? DEFAULT_HEALTH_URL : healthUrl.trim();
-        boolean hasSub = subUrl != null && !subUrl.trim().isEmpty();
+        List<MihomoSub> usable = new ArrayList<>();
+        if (subs != null) {
+            for (MihomoSub s : subs) {
+                if (s != null && MihomoSub.validId(s.id) && !s.url.trim().isEmpty()) usable.add(s);
+            }
+        }
+        boolean hasSub = !usable.isEmpty();
         List<Entry> use = hasSub && entries != null ? entries : new ArrayList<Entry>();
 
         StringBuilder y = new StringBuilder();
@@ -148,16 +164,18 @@ public final class MihomoConfigBuilder {
 
         if (hasSub) {
             y.append("proxy-providers:\n");
-            y.append("  ").append(PROVIDER).append(":\n");
-            y.append("    type: http\n");
-            y.append("    url: ").append(yamlQuote(subUrl.trim())).append('\n');
-            y.append("    path: ./providers/").append(PROVIDER).append(".yaml\n");
-            y.append("    interval: 3600\n");
-            y.append("    health-check:\n");
-            y.append("      enable: true\n");
-            y.append("      url: ").append(yamlQuote(hurl)).append('\n');
-            y.append("      interval: 600\n");
-            y.append("      lazy: true\n");
+            for (MihomoSub sub : usable) {
+                y.append("  ").append(sub.id).append(":\n");
+                y.append("    type: http\n");
+                y.append("    url: ").append(yamlQuote(sub.url.trim())).append('\n');
+                y.append("    path: ./providers/").append(sub.id).append(".yaml\n");
+                y.append("    interval: 3600\n");
+                y.append("    health-check:\n");
+                y.append("      enable: true\n");
+                y.append("      url: ").append(yamlQuote(hurl)).append('\n');
+                y.append("      interval: 600\n");
+                y.append("      lazy: true\n");
+            }
         }
 
         if (use.isEmpty()) {
@@ -166,8 +184,17 @@ public final class MihomoConfigBuilder {
         } else {
             y.append("proxy-groups:\n");
             for (Entry e : use) {
+                MihomoNodeRef ref = MihomoNodeRef.parse(e.node);
+                List<String> ids = providerIdsFor(ref, usable);
                 y.append("  - name: ").append(e.group).append('\n');
-                if (!e.pinned()) {
+                if (ids.isEmpty()) {
+                    // 引用的订阅已被删除：只剩 REJECT，失败即断网
+                    y.append("    type: select\n");
+                    y.append("    proxies:\n");
+                    y.append("      - REJECT\n");
+                    continue;
+                }
+                if (!ref.pinned()) {
                     y.append("    type: url-test\n");
                     y.append("    url: ").append(yamlQuote(hurl)).append('\n');
                     y.append("    interval: 600\n");
@@ -175,12 +202,12 @@ public final class MihomoConfigBuilder {
                     y.append("    lazy: false\n");
                 } else {
                     y.append("    type: select\n");
-                    y.append("    filter: ").append(yamlQuote("^" + regexEscape(e.node) + "$")).append('\n');
+                    y.append("    filter: ").append(yamlQuote("^" + regexEscape(ref.name) + "$")).append('\n');
                 }
                 y.append("    proxies:\n");
                 y.append("      - REJECT\n");
                 y.append("    use:\n");
-                y.append("      - ").append(PROVIDER).append('\n');
+                for (String id : ids) y.append("      - ").append(id).append('\n');
             }
             y.append("listeners:\n");
             for (Entry e : use) {
@@ -194,6 +221,15 @@ public final class MihomoConfigBuilder {
         y.append("rules:\n");
         y.append("  - MATCH,DIRECT\n");
         return y.toString();
+    }
+
+    /** 账号引用的订阅里可用的 provider id；指定了订阅但它已不存在 → 空列表（调用方据此失败即断网）。 */
+    static List<String> providerIdsFor(MihomoNodeRef ref, List<MihomoSub> usable) {
+        List<String> ids = new ArrayList<>();
+        for (MihomoSub s : usable) {
+            if (ref.subId == null || ref.subId.equals(s.id)) ids.add(s.id);
+        }
+        return ids;
     }
 
     /** YAML 双引号字符串：转义反斜杠、引号、换行。 */

@@ -75,19 +75,25 @@
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
-                <EditText
-                    android:id="@+id/coreSub"
+                <LinearLayout
+                    android:id="@+id/coreSubList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/coreBtnAdd"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_input"
-                    android:hint="@string/config_core_sub_ph"
-                    android:inputType="textUri"
-                    android:maxLines="1"
-                    android:padding="11dp"
-                    android:textColor="@color/text_primary"
-                    android:textColorHint="@color/text_dim"
-                    android:textSize="14sp" />
+                    android:background="@drawable/bg_editbtn"
+                    android:gravity="center"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="10dp"
+                    android:text="@string/core_btn_add_sub"
+                    android:textColor="@color/btn_gray_text"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/coreBtnUpdate"
@@ -98,7 +104,7 @@
                     android:gravity="center"
                     android:paddingTop="10dp"
                     android:paddingBottom="10dp"
-                    android:text="@string/core_btn_update"
+                    android:text="@string/core_btn_update_all"
                     android:textColor="@color/btn_gray_text"
                     android:textSize="13sp"
                     android:textStyle="bold" />

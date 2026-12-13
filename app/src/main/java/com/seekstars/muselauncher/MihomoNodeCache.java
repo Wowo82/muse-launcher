@@ -28,7 +28,7 @@ public final class MihomoNodeCache {
         try {
             JSONArray arr = new JSONArray();
             for (MihomoController.Node n : nodes) {
-                arr.put(new JSONObject().put("n", n.name).put("d", n.delayMs));
+                arr.put(new JSONObject().put("s", n.sub).put("n", n.name).put("d", n.delayMs));
             }
             return new JSONObject().put("t", updatedAt).put("nodes", arr).toString();
         } catch (Exception e) {
@@ -48,7 +48,7 @@ public final class MihomoNodeCache {
                     JSONObject n = arr.optJSONObject(i);
                     if (n == null) continue;
                     String name = n.optString("n", "");
-                    if (!name.isEmpty()) list.add(new MihomoController.Node(name, Math.max(n.optInt("d", 0), 0)));
+                    if (!name.isEmpty()) list.add(new MihomoController.Node(n.optString("s", ""), name, Math.max(n.optInt("d", 0), 0)));
                 }
             }
             return new MihomoNodeCache(o.optLong("t", 0L), list);

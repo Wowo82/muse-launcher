@@ -75,7 +75,7 @@ public class MihomoConfigBuilderTest {
         assertTrue(y.contains("secret: \"s3c\"\n"));
         assertTrue(y.contains("    url: \"https://example.com/sub?token=a\\\"b\"\n"));
         assertTrue(y.contains("  - name: acc_1\n    type: url-test\n"));
-        assertTrue(y.contains("    lazy: false\n    proxies:\n      - REJECT\n    use:\n      - sub\n"));
+        assertTrue(y.contains("    lazy: false\n    proxies:\n      - REJECT\n    use:\n      - s1\n"));
         assertTrue(y.contains("  - name: acc_2\n    type: select\n    filter: \"^HK \\\\| 01 \\\\(IPLC\\\\)$\"\n    proxies:\n      - REJECT\n"));
         assertTrue(y.contains("    port: 20002\n    proxy: acc_2\n"));
         assertTrue(y.contains("    listen: 127.0.0.1\n"));
@@ -187,5 +187,91 @@ public class MihomoConfigBuilderTest {
         assertEquals(0, MihomoNodeCache.fromJson("").nodes.size());
         assertEquals(0, MihomoNodeCache.fromJson("garbage").nodes.size());
         assertEquals(0L, MihomoNodeCache.fromJson(null).updatedAt);
+    }
+
+    @Test
+    public void multipleSubscriptionsBecomeSeparateProviders() {
+        List<MihomoSub> subs = Arrays.asList(
+                new MihomoSub("s1", "A", "https://a.example/sub"),
+                new MihomoSub("s2", "B", "https://b.example/sub"));
+        List<MihomoConfigBuilder.Entry> entries = Arrays.asList(
+                new MihomoConfigBuilder.Entry("acc_1", 20001, ""),
+                new MihomoConfigBuilder.Entry("acc_2", 20002, "@s2:"),
+                new MihomoConfigBuilder.Entry("acc_3", 20003, "@s2:HK 01"),
+                new MihomoConfigBuilder.Entry("acc_4", 20004, "HK 01"),
+                new MihomoConfigBuilder.Entry("acc_5", 20005, "@s9:gone"));
+        String y = MihomoConfigBuilder.build(subs, 19090, "k", entries, null);
+
+        assertTrue(y.contains("proxy-providers:\n  s1:\n    type: http\n    url: \"https://a.example/sub\"\n    path: ./providers/s1.yaml\n"));
+        assertTrue(y.contains("  s2:\n    type: http\n    url: \"https://b.example/sub\"\n    path: ./providers/s2.yaml\n"));
+        // 自动 + 全部订阅
+        assertTrue(y.contains("  - name: acc_1\n    type: url-test\n"));
+        assertTrue(y.contains("    use:\n      - s1\n      - s2\n  - name: acc_2\n"));
+        // 自动 + 仅 s2
+        assertTrue(y.contains("  - name: acc_2\n    type: url-test\n"));
+        assertTrue(y.contains("    use:\n      - s2\n  - name: acc_3\n"));
+        // 固定节点：限定在 s2，过滤只用节点名（不带 @s2:）
+        assertTrue(y.contains("  - name: acc_3\n    type: select\n    filter: \"^HK 01$\"\n    proxies:\n      - REJECT\n    use:\n      - s2\n"));
+        // 旧版本只存节点名：跨全部订阅按名字匹配
+        assertTrue(y.contains("  - name: acc_4\n    type: select\n    filter: \"^HK 01$\"\n    proxies:\n      - REJECT\n    use:\n      - s1\n      - s2\n"));
+        // 引用了已删除的订阅：只剩 REJECT，失败即断网
+        assertTrue(y.contains("  - name: acc_5\n    type: select\n    proxies:\n      - REJECT\nlisteners:\n"));
+    }
+
+    @Test
+    public void invalidOrEmptySubscriptionsAreSkipped() {
+        List<MihomoSub> subs = Arrays.asList(
+                new MihomoSub("bad id", "", "https://x/y"),
+                new MihomoSub("s2", "", "   "));
+        String y = MihomoConfigBuilder.build(subs, 19090, "k",
+                Arrays.asList(new MihomoConfigBuilder.Entry("acc_1", 20001, "")), null);
+        assertFalse(y.contains("proxy-providers"));
+        assertTrue(y.contains("proxy-groups: []\n"));
+    }
+
+    @Test
+    public void nodeRefParseAndEncode() {
+        assertNull(MihomoNodeRef.parse("").subId);
+        assertFalse(MihomoNodeRef.parse("").pinned());
+        assertEquals("s2", MihomoNodeRef.parse("@s2:").subId);
+        assertFalse(MihomoNodeRef.parse("@s2:").pinned());
+        MihomoNodeRef r = MihomoNodeRef.parse("@s2:HK: 01 | 日本");
+        assertEquals("s2", r.subId);
+        assertEquals("HK: 01 | 日本", r.name);
+        assertTrue(r.pinned());
+        MihomoNodeRef legacy = MihomoNodeRef.parse("HK 01");
+        assertNull(legacy.subId);
+        assertEquals("HK 01", legacy.name);
+        assertNull(MihomoNodeRef.parse("@bad name:x").subId); // 不合法的订阅 id 当作旧式节点名
+        assertEquals("@s3:n", MihomoNodeRef.encode("s3", "n"));
+        assertEquals("@s3:", MihomoNodeRef.encode("s3", null));
+        assertEquals("n:1", MihomoNodeRef.parse(MihomoNodeRef.encode("s3", "n:1")).name);
+    }
+
+    @Test
+    public void subscriptionJsonRoundTrip() {
+        List<MihomoSub> subs = Arrays.asList(
+                new MihomoSub("s1", "机场 A", "https://a/x?token=1"),
+                new MihomoSub("s7", "", "https://b/y"));
+        List<MihomoSub> back = MihomoSub.fromJson(MihomoSub.toJson(subs));
+        assertEquals(2, back.size());
+        assertEquals("机场 A", back.get(0).name);
+        assertEquals("https://a/x?token=1", back.get(0).url);
+        assertEquals("s7", back.get(1).displayName());
+        // 非法 id / 空地址 / 坏 JSON
+        assertEquals(0, MihomoSub.fromJson("[{\"id\":\"a b\",\"url\":\"u\"},{\"id\":\"s1\",\"url\":\"\"}]").size());
+        assertEquals(0, MihomoSub.fromJson("garbage").size());
+        assertEquals(0, MihomoSub.fromJson(null).size());
+    }
+
+    @Test
+    public void nodeCacheKeepsSubscriptionId() {
+        List<MihomoController.Node> nodes = Arrays.asList(
+                new MihomoController.Node("s1", "HK", 10), new MihomoController.Node("s2", "HK", 0));
+        MihomoNodeCache back = MihomoNodeCache.fromJson(new MihomoNodeCache(1L, nodes).toJson());
+        assertEquals("s1", back.nodes.get(0).sub);
+        assertEquals("s2", back.nodes.get(1).sub);
+        // 旧缓存没有 s 字段
+        assertEquals("", MihomoNodeCache.fromJson("{\"t\":1,\"nodes\":[{\"n\":\"x\",\"d\":5}]}").nodes.get(0).sub);
     }
 }

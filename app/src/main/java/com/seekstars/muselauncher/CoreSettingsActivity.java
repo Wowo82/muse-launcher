@@ -6,32 +6,39 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.InputType;
 import android.text.format.DateFormat;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * 全局设置 → 内置 mihomo：订阅地址、更新 / 测速、节点一览、日志、重启。
+ * 全局设置 → 内置 mihomo：多个订阅（同时使用）、更新 / 测速、节点一览、日志、重启。
  * 账号配置页只负责从这里缓存的节点里选一个。
  */
 public class CoreSettingsActivity extends AppCompatActivity {
 
     private AccountsStore store;
-    private EditText subInput;
+    private LinearLayout subList;
     private TextView statusView;
     private TextView nodesView;
     private TextView updateBtn;
     private TextView restartBtn;
+    private TextView addBtn;
     private boolean busy;
 
     @Override
@@ -40,23 +47,28 @@ public class CoreSettingsActivity extends AppCompatActivity {
         store = new AccountsStore(this);
         setContentView(R.layout.activity_core_settings);
 
-        subInput = findViewById(R.id.coreSub);
+        subList = findViewById(R.id.coreSubList);
         statusView = findViewById(R.id.coreStatus);
         nodesView = findViewById(R.id.coreNodes);
         updateBtn = findViewById(R.id.coreBtnUpdate);
         restartBtn = findViewById(R.id.coreBtnRestart);
+        addBtn = findViewById(R.id.coreBtnAdd);
         TextView logBtn = findViewById(R.id.coreBtnLog);
 
         findViewById(R.id.coreBack).setOnClickListener(v -> finish());
-        subInput.setText(store.getSubscriptionUrl());
+
+        List<MihomoSub> subs = store.getSubscriptions();
+        for (MihomoSub s : subs) subList.addView(buildSubRow(s.id, s.name, s.url));
+        if (subs.isEmpty()) subList.addView(buildSubRow(null, "", ""));
 
         final boolean bundled = MihomoCore.isBundled(this);
         if (!bundled) {
-            subInput.setEnabled(false);
+            addBtn.setEnabled(false);
             updateBtn.setEnabled(false);
             restartBtn.setEnabled(false);
         }
-        updateBtn.setOnClickListener(v -> updateSubscription());
+        addBtn.setOnClickListener(v -> subList.addView(buildSubRow(null, "", "")));
+        updateBtn.setOnClickListener(v -> updateSubscriptions());
         restartBtn.setOnClickListener(v -> restartCore());
         logBtn.setOnClickListener(v -> showLog());
 
@@ -67,9 +79,87 @@ public class CoreSettingsActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
-        // 订阅地址随手保存，避免填了没点更新就退出后丢失
-        String url = subInput.getText().toString().trim();
-        if (!url.equals(store.getSubscriptionUrl())) store.setSubscriptionUrl(url);
+        // 随手保存，避免填了没点更新就退出后丢失
+        saveSubscriptions();
+    }
+
+    // ---------- 订阅行 ----------
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
+
+    private EditText styledInput(String hint, String text, int inputType, float sp) {
+        EditText e = new EditText(this);
+        e.setBackgroundResource(R.drawable.bg_input);
+        e.setHint(hint);
+        e.setText(text);
+        e.setInputType(inputType);
+        e.setMaxLines(1);
+        e.setPadding(dp(11), dp(11), dp(11), dp(11));
+        e.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+        e.setHintTextColor(ContextCompat.getColor(this, R.color.text_dim));
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        return e;
+    }
+
+    /** id 为空表示新增行，保存时才分配 id。 */
+    private View buildSubRow(String id, String name, String url) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        row.setLayoutParams(lp);
+        row.setTag(id);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        EditText nameInput = styledInput(getString(R.string.core_sub_name_ph), name,
+                InputType.TYPE_CLASS_TEXT, 13f);
+        head.addView(nameInput, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView del = new TextView(this);
+        del.setText("✕");
+        del.setContentDescription(getString(R.string.core_sub_remove));
+        del.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        del.setTextColor(ContextCompat.getColor(this, R.color.text_muted));
+        del.setPadding(dp(14), dp(8), dp(6), dp(8));
+        del.setOnClickListener(v -> subList.removeView(row));
+        head.addView(del);
+        row.addView(head);
+
+        EditText urlInput = styledInput(getString(R.string.config_core_sub_ph), url,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, 14f);
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ulp.topMargin = dp(6);
+        row.addView(urlInput, ulp);
+        row.setTag(R.id.coreSubList, new EditText[]{nameInput, urlInput});
+        return row;
+    }
+
+    /** 读出界面上的订阅并落盘；空地址的行忽略，新行分配新 id。返回保存后的列表。 */
+    private List<MihomoSub> saveSubscriptions() {
+        List<MihomoSub> out = new ArrayList<>();
+        int shown = 0;
+        for (int i = 0; i < subList.getChildCount(); i++) {
+            View row = subList.getChildAt(i);
+            EditText[] fields = (EditText[]) row.getTag(R.id.coreSubList);
+            if (fields == null) continue;
+            String url = fields[1].getText().toString().trim();
+            if (url.isEmpty()) continue;
+            String name = fields[0].getText().toString().trim();
+            String id = (String) row.getTag();
+            if (id == null) {
+                id = store.nextSubId();
+                row.setTag(id); // 之后再保存沿用同一个 id
+            }
+            out.add(new MihomoSub(id, name, url));
+        }
+        store.setSubscriptions(out);
+        return out;
     }
 
     // ---------- 状态 ----------
@@ -104,22 +194,39 @@ public class CoreSettingsActivity extends AppCompatActivity {
 
     private void renderNodes() {
         MihomoNodeCache c = store.getCoreNodeCache();
-        if (c.nodes.isEmpty()) {
+        List<MihomoSub> subs = store.getSubscriptions();
+        Map<String, List<MihomoController.Node>> bySub = new LinkedHashMap<>();
+        for (MihomoSub s : subs) bySub.put(s.id, new ArrayList<MihomoController.Node>());
+        int total = 0;
+        for (MihomoController.Node n : c.nodes) {
+            List<MihomoController.Node> l = bySub.get(n.sub);
+            if (l != null) {
+                l.add(n);
+                total++;
+            }
+        }
+        if (total == 0) {
             nodesView.setText(R.string.core_nodes_empty);
             return;
         }
         StringBuilder sb = new StringBuilder();
-        int shown = 0;
-        for (MihomoController.Node n : c.nodes) {
-            if (shown++ >= 40) {
-                sb.append("…  ").append(getString(R.string.core_nodes_more, c.nodes.size() - 40));
-                break;
-            }
-            sb.append(n.name);
-            sb.append(n.delayMs > 0 ? "  ·  " + n.delayMs + " ms" : "  ·  ✕").append('\n');
-        }
         String when = DateFormat.format("MM-dd HH:mm", new Date(c.updatedAt)).toString();
-        nodesView.setText(getString(R.string.core_nodes_header, c.nodes.size(), when) + "\n\n" + sb.toString().trim());
+        sb.append(getString(R.string.core_nodes_header, total, when));
+        for (MihomoSub s : subs) {
+            List<MihomoController.Node> l = bySub.get(s.id);
+            if (l == null || l.isEmpty()) continue;
+            sb.append("\n\n").append(s.displayName()).append(" (").append(l.size()).append(")");
+            int shown = 0;
+            for (MihomoController.Node n : l) {
+                if (shown++ >= 30) {
+                    sb.append("\n…  ").append(getString(R.string.core_nodes_more, l.size() - 30));
+                    break;
+                }
+                sb.append('\n').append(n.name);
+                sb.append(n.delayMs > 0 ? "  ·  " + n.delayMs + " ms" : "  ·  ✕");
+            }
+        }
+        nodesView.setText(sb.toString());
     }
 
     // ---------- 操作 ----------
@@ -133,28 +240,29 @@ public class CoreSettingsActivity extends AppCompatActivity {
 
     private void setBusy(boolean b, String message) {
         busy = b;
-        updateBtn.setEnabled(!b && MihomoCore.isBundled(this));
-        restartBtn.setEnabled(!b && MihomoCore.isBundled(this));
+        boolean bundled = MihomoCore.isBundled(this);
+        updateBtn.setEnabled(!b && bundled);
+        restartBtn.setEnabled(!b && bundled);
+        addBtn.setEnabled(!b && bundled);
         if (message != null) statusView.setText(message);
     }
 
-    private void updateSubscription() {
+    private void updateSubscriptions() {
         if (busy) return;
-        final String url = subInput.getText().toString().trim();
-        if (url.isEmpty()) {
+        final List<MihomoSub> subs = saveSubscriptions();
+        if (subs.isEmpty()) {
             statusView.setText(R.string.config_core_need_sub);
             return;
         }
-        store.setSubscriptionUrl(url);
         setBusy(true, getString(R.string.config_core_loading));
         final List<Account> list = accountsSnapshot();
         final Context app = getApplicationContext();
         MihomoCore.runOnCoreThread(() -> {
-            MihomoCore.Result r = MihomoCore.ensureRunning(app, url, list);
+            MihomoCore.Result r = MihomoCore.ensureRunning(app, subs, list);
             List<MihomoController.Node> nodes = null;
             if (r.ok) {
-                MihomoCore.refreshSubscription(app);
-                nodes = MihomoCore.fetchNodesWithDelay(app);
+                MihomoCore.refreshSubscriptions(app, subs);
+                nodes = MihomoCore.fetchNodesWithDelay(app, subs);
                 if (nodes != null && !nodes.isEmpty()) store.setCoreNodes(nodes);
             }
             final List<MihomoController.Node> got = nodes;
@@ -176,11 +284,11 @@ public class CoreSettingsActivity extends AppCompatActivity {
     private void restartCore() {
         if (busy) return;
         setBusy(true, getString(R.string.core_restarting));
-        final String url = subInput.getText().toString().trim();
+        final List<MihomoSub> subs = saveSubscriptions();
         final List<Account> list = accountsSnapshot();
         final Context app = getApplicationContext();
         MihomoCore.runOnCoreThread(() -> {
-            MihomoCore.Result r = MihomoCore.restart(app, url, list);
+            MihomoCore.Result r = MihomoCore.restart(app, subs, list);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 setBusy(false, null);
@@ -202,9 +310,8 @@ public class CoreSettingsActivity extends AppCompatActivity {
         tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         tv.setTextIsSelectable(true);
-        int pad = (int) (14 * getResources().getDisplayMetrics().density);
-        tv.setPadding(pad, pad, pad, pad);
-        ScrollView sv = new ScrollView(this);
+        tv.setPadding(dp(14), dp(14), dp(14), dp(14));
+        final ScrollView sv = new ScrollView(this);
         sv.addView(tv);
 
         final Context app = getApplicationContext();

@@ -263,12 +263,19 @@ public final class MihomoController {
 
     /** 节点名 + 最近一次测速延迟（毫秒；0 表示超时 / 不通 / 还没测）。 */
     public static final class Node {
+        /** 所属订阅 id（MihomoSub.id）；旧缓存 / 测试里可能为空串。 */
+        public final String sub;
         public final String name;
         public final int delayMs;
 
-        public Node(String name, int delayMs) {
+        public Node(String sub, String name, int delayMs) {
+            this.sub = sub == null ? "" : sub;
             this.name = name;
             this.delayMs = delayMs;
+        }
+
+        public Node(String name, int delayMs) {
+            this("", name, delayMs);
         }
     }
 
@@ -276,13 +283,17 @@ public final class MihomoController {
     public static List<Node> providerNodeInfo(String host, int port, String secret, String provider) {
         try {
             Response r = request("GET", host, port, "/providers/proxies/" + provider, null, secret, 5000);
-            return r.code == 200 ? parseProviderNodeInfo(r.body) : null;
+            return r.code == 200 ? parseProviderNodeInfo(r.body, provider) : null;
         } catch (Exception e) {
             return null;
         }
     }
 
     static List<Node> parseProviderNodeInfo(String json) {
+        return parseProviderNodeInfo(json, "");
+    }
+
+    static List<Node> parseProviderNodeInfo(String json, String subId) {
         List<Node> out = new ArrayList<>();
         try {
             JSONArray arr = new JSONObject(json).optJSONArray("proxies");
@@ -299,7 +310,7 @@ public final class MihomoController {
                     JSONObject last = h.optJSONObject(h.length() - 1);
                     if (last != null) delay = Math.max(last.optInt("delay", 0), 0);
                 }
-                out.add(new Node(name, delay));
+                out.add(new Node(subId, name, delay));
             }
         } catch (Exception e) {
             return null;

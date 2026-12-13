@@ -103,10 +103,10 @@ public final class MihomoCore {
         final Context app = ctx.getApplicationContext();
         EXEC.execute(() -> {
             List<Account> snapshot;
-            String sub;
+            List<MihomoSub> subs;
             synchronized (store) {
                 snapshot = new ArrayList<>(store.all());
-                sub = store.getSubscriptionUrl();
+                subs = store.getSubscriptions();
             }
             boolean any = false;
             for (Account a : snapshot) {
@@ -119,7 +119,7 @@ public final class MihomoCore {
                 stop(); // 没有账号用内核了，别让它白白占着后台
                 return;
             }
-            ensureRunning(app, sub, snapshot);
+            ensureRunning(app, subs, snapshot);
         });
     }
 
@@ -128,8 +128,8 @@ public final class MihomoCore {
         EXEC.execute(r);
     }
 
-    public static synchronized Result ensureRunning(Context ctx, String subUrl, List<Account> accounts) {
-        Result r = ensureRunningInner(ctx, subUrl, accounts);
+    public static synchronized Result ensureRunning(Context ctx, List<MihomoSub> subs, List<Account> accounts) {
+        Result r = ensureRunningInner(ctx, subs, accounts);
         if (!r.ok) {
             String first = r.message.split("\n", 2)[0];
             launcherLog(ctx, "ERROR " + first);
@@ -137,17 +137,18 @@ public final class MihomoCore {
         return r;
     }
 
-    private static Result ensureRunningInner(Context ctx, String subUrl, List<Account> accounts) {
+    private static Result ensureRunningInner(Context ctx, List<MihomoSub> subs, List<Account> accounts) {
         if (!isBundled(ctx)) return new Result(false, "core_missing");
         List<MihomoConfigBuilder.Entry> entries = MihomoConfigBuilder.entriesFor(accounts);
-        if (!entries.isEmpty() && (subUrl == null || subUrl.trim().isEmpty())) {
+        if (!entries.isEmpty() && (subs == null || subs.isEmpty())) {
             return new Result(false, "no_subscription");
         }
         String secret = secret(ctx);
         File home = home(ctx);
         File cfg = new File(home, "config.yaml");
         File hashFile = new File(home, "config.hash");
-        String yaml = MihomoConfigBuilder.build(subUrl, CONTROLLER_PORT, secret, entries);
+        String yaml = MihomoConfigBuilder.build(subs, CONTROLLER_PORT, secret, entries,
+                MihomoConfigBuilder.DEFAULT_HEALTH_URL);
         String hash = sha256(yaml);
 
         boolean alive = MihomoController.alive(HOST, CONTROLLER_PORT, secret);
@@ -216,7 +217,8 @@ public final class MihomoCore {
         for (MihomoConfigBuilder.Entry e : entries) {
             if (!e.pinned()) continue;
             for (int i = 0; i < 20; i++) {
-                if (MihomoController.selectProxy(HOST, CONTROLLER_PORT, secret, e.group, e.node)) break;
+                String name = MihomoNodeRef.parse(e.node).name;
+                if (MihomoController.selectProxy(HOST, CONTROLLER_PORT, secret, e.group, name)) break;
                 sleep(500);
             }
         }
@@ -250,7 +252,7 @@ public final class MihomoCore {
     }
 
     /** 重启内核：先停本进程启动的，遗留进程走 /restart，再按当前配置拉起。 */
-    public static synchronized Result restart(Context ctx, String subUrl, List<Account> accounts) {
+    public static synchronized Result restart(Context ctx, List<MihomoSub> subs, List<Account> accounts) {
         launcherLog(ctx, "restart requested");
         stopLocked();
         if (MihomoController.alive(HOST, CONTROLLER_PORT, secret(ctx))) {
@@ -259,7 +261,7 @@ public final class MihomoCore {
         }
         //noinspection ResultOfMethodCallIgnored
         new File(home(ctx), "config.hash").delete(); // 强制重新套用配置
-        return ensureRunning(ctx, subUrl, accounts);
+        return ensureRunning(ctx, subs, accounts);
     }
 
     // ---------- 日志 ----------
@@ -323,21 +325,54 @@ public final class MihomoCore {
 
     // ---------- 订阅 / 节点 ----------
 
-    /** 立即重新拉取订阅。内核需已在运行。 */
-    public static boolean refreshSubscription(Context ctx) {
-        return MihomoController.updateProvider(HOST, CONTROLLER_PORT, secret(ctx), MihomoConfigBuilder.PROVIDER);
+    /** 立即重新拉取所有订阅（并行；单个订阅失败不影响其它）。内核需已在运行。 */
+    public static void refreshSubscriptions(Context ctx, List<MihomoSub> subs) {
+        final String secret = secret(ctx);
+        forEachParallel(subs, s -> MihomoController.updateProvider(HOST, CONTROLLER_PORT, secret, s.id));
     }
 
-    /** 订阅里的节点名；内核未运行或订阅未加载时返回 null。 */
-    public static List<String> fetchNodes(Context ctx) {
-        return MihomoController.providerNodes(HOST, CONTROLLER_PORT, secret(ctx), MihomoConfigBuilder.PROVIDER);
+    /**
+     * 对所有订阅的节点测速，再读回节点和延迟（延迟 0 = 不通 / 超时）。
+     * 各订阅并行处理，结果按订阅顺序合并；全部失败返回 null。
+     */
+    public static List<MihomoController.Node> fetchNodesWithDelay(Context ctx, List<MihomoSub> subs) {
+        final String secret = secret(ctx);
+        final java.util.Map<String, List<MihomoController.Node>> got =
+                new java.util.concurrent.ConcurrentHashMap<>();
+        forEachParallel(subs, s -> {
+            MihomoController.healthCheck(HOST, CONTROLLER_PORT, secret, s.id);
+            List<MihomoController.Node> n = MihomoController.providerNodeInfo(HOST, CONTROLLER_PORT, secret, s.id);
+            if (n != null) got.put(s.id, n);
+        });
+        if (got.isEmpty()) return null;
+        List<MihomoController.Node> all = new ArrayList<>();
+        for (MihomoSub s : subs) {
+            List<MihomoController.Node> n = got.get(s.id);
+            if (n != null) all.addAll(n);
+        }
+        return all;
     }
 
-    /** 先对全部节点测速，再读回节点和延迟（延迟 0 = 不通 / 超时）。失败返回 null。 */
-    public static List<MihomoController.Node> fetchNodesWithDelay(Context ctx) {
-        String s = secret(ctx);
-        MihomoController.healthCheck(HOST, CONTROLLER_PORT, s, MihomoConfigBuilder.PROVIDER);
-        return MihomoController.providerNodeInfo(HOST, CONTROLLER_PORT, s, MihomoConfigBuilder.PROVIDER);
+    private interface SubTask {
+        void run(MihomoSub s);
+    }
+
+    private static void forEachParallel(List<MihomoSub> subs, SubTask task) {
+        if (subs == null || subs.isEmpty()) return;
+        List<Thread> threads = new ArrayList<>();
+        for (MihomoSub s : subs) {
+            Thread t = new Thread(() -> task.run(s));
+            t.start();
+            threads.add(t);
+        }
+        for (Thread t : threads) {
+            try {
+                t.join(70_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     // ---------- 工具 ----------
