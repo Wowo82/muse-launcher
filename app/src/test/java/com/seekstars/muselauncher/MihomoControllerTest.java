@@ -125,11 +125,17 @@ public class MihomoControllerTest {
             thread = new Thread(() -> {
                 while (running) {
                     try (Socket s = server.accept()) {
+                        // 读到请求头结束为止：一次 read 可能只拿到半个请求（慢机器上偶发）
+                        s.setSoTimeout(3000);
                         InputStream in = s.getInputStream();
-                        byte[] buf = new byte[4096];
-                        int n = in.read(buf);
-                        if (n <= 0) continue;
-                        String req = new String(buf, 0, n, StandardCharsets.UTF_8);
+                        StringBuilder sbReq = new StringBuilder();
+                        byte[] buf = new byte[1024];
+                        int n;
+                        while (!sbReq.toString().contains("\r\n\r\n") && (n = in.read(buf)) > 0) {
+                            sbReq.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                        }
+                        String req = sbReq.toString();
+                        if (req.isEmpty()) continue;
                         boolean authed = secret == null
                                 || req.contains("Authorization: Bearer " + secret + "\r\n");
                         String body;
