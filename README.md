@@ -226,3 +226,9 @@ export KEYSTORE_PATH=/path/to/muse-launcher-release.keystore
 export KEYSTORE_PASSWORD=... KEY_ALIAS=muse KEY_PASSWORD=...
 ./scripts/fetch-mihomo.sh && ./gradlew assembleRelease
 ```
+
+### 内核启动稳定性
+
+- **单实例**：启动前扫描 `/proc` 清掉所有 `libmihomo.so` 进程（上次应用进程遗留的孤儿、被系统冻结而卡死的），等端口释放后再拉起；起不来（端口被占 / 缓存锁）时清理后自动重试一次。此前日志里的 `address already in use` + `can't open cache file` 就是旧内核没被识别、又拉起了第二个。
+- **启动闸门**：走内置内核的账号，页面等内核就绪（监听口已开、固定节点已选中）再加载，不再和内核启动抢跑。
+- **自愈**：页面遇到代理类错误（代理连接失败 / 隧道失败 / 连接被拒）时自动确保内核在跑并重载，每个账号每分钟最多 2 次。

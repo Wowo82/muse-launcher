@@ -1689,6 +1689,9 @@ public class MainActivity extends AppCompatActivity {
                 webErrored.put((int) a.id, true);
                 Log.i("MusePerf", "load error id=" + a.id
                         + " desc=" + error.getDescription());
+                if (a.coreNode != null && isProxyLoadError(error.getDescription())) {
+                    maybeRecoverCore(view, a);
+                }
                 if (a.id == store.getCurrentId()) {
                     showErrorOverlay(error.getDescription() != null
                             ? error.getDescription().toString() : null);
@@ -1840,10 +1843,57 @@ public class MainActivity extends AppCompatActivity {
         ProxyHelper.applyForAccount(a.id, a.proxy);
         loadStartAt.put((int) a.id, SystemClock.uptimeMillis());
         Log.i("MusePerf", "load start id=" + a.id);
-        wv.loadUrl(START_URL);
+        // 非内核账号保持原有顺序：先 loadUrl 再挂载；内核账号要等内核就绪，挂载后再异步加载
+        if (a.coreNode == null) wv.loadUrl(START_URL);
         webContainer.addView(wv);
         webViews.put(a.id, wv);
+        if (a.coreNode != null) loadStartUrlWhenCoreReady(wv, a);
         return wv;
+    }
+
+    /**
+     * 走内置内核代理的账号：等内核就绪（监听口已开、固定节点已选中）再加载，
+     * 不然冷启动时页面请求会抢在内核之前发出去，吃到 connection refused。
+     * 内核没起来也照样加载，让用户看到常规的错误页（可重试）并提示原因。
+     */
+    private void loadStartUrlWhenCoreReady(WebView wv, Account a) {
+        final long id = a.id;
+        MihomoCore.whenReady(this, store, (ok, message) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (webViews.snapshot().get(id) != wv) return; // 等待期间已被回收 / 重建
+            if (!ok) toast(getString(R.string.toast_core_not_ready));
+            wv.loadUrl(START_URL);
+        }));
+    }
+
+    /** 代理类的加载错误：内核没在跑 / 端口被收回 / 隧道建立失败。 */
+    private static boolean isProxyLoadError(CharSequence description) {
+        if (description == null) return false;
+        String d = description.toString().toUpperCase(java.util.Locale.ROOT);
+        return d.contains("PROXY") || d.contains("TUNNEL") || d.contains("CONNECTION_REFUSED")
+                || d.contains("CONNECTION_CLOSED") || d.contains("CONNECTION_RESET");
+    }
+
+    private final Map<Long, long[]> coreRecover = new HashMap<>();
+
+    /**
+     * 内核账号遇到代理类错误：确保内核在跑再重载一次页面。每个账号每分钟最多 2 次，
+     * 节点本身不通时重试没有意义，不会无限刷新。
+     */
+    private void maybeRecoverCore(WebView view, Account a) {
+        long now = SystemClock.uptimeMillis();
+        long[] st = coreRecover.get(a.id);
+        if (st == null || now - st[0] > 60_000) {
+            st = new long[]{now, 0};
+            coreRecover.put(a.id, st);
+        }
+        if (st[1] >= 2) return;
+        st[1]++;
+        final long id = a.id;
+        MihomoCore.whenReady(this, store, (ok, message) -> runOnUiThread(() -> {
+            if (!ok || isFinishing() || isDestroyed()) return;
+            if (webViews.snapshot().get(id) == view) view.reload();
+        }));
     }
 
     /**

@@ -206,8 +206,13 @@ public final class MihomoController {
 
     /** /version 返回 200 即视为 controller 存活。 */
     public static boolean alive(String host, int port, String secret) {
+        return alive(host, port, secret, READ_TIMEOUT_MS);
+    }
+
+    /** 读超时可调：后台被冻结 / 刚解冻的内核响应会慢，2~3 秒才不会误判成"没在跑"。 */
+    public static boolean alive(String host, int port, String secret, int readTimeoutMs) {
         try {
-            return request("GET", host, port, "/version", null, secret, READ_TIMEOUT_MS).code == 200;
+            return request("GET", host, port, "/version", null, secret, readTimeoutMs).code == 200;
         } catch (Exception e) {
             return false;
         }

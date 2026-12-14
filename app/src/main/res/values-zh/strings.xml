@@ -76,6 +76,7 @@
     <string name="toast_proxy_decrypt_failed">保存的代理密码解密失败（密钥丢失），该账号代理已清空，请重新填写</string>
     <string name="toast_no_filechooser">无法打开文件选择器</string>
     <string name="toast_webview_recovered">页面出现异常，已自动恢复当前账号环境</string>
+    <string name="toast_core_not_ready">内置 mihomo 未就绪，连接可能失败（可在 全局设置 → 内置 mihomo 查看日志）</string>
     <string name="toast_store_recovered">账号数据出现异常，已自动从备份恢复</string>
     <string name="toast_store_corrupt">账号数据损坏且无法自动恢复，原始内容已留底</string>
     <string name="toast_profile_create_failed">创建隔离环境失败：%s</string>

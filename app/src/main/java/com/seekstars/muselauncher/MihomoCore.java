@@ -123,6 +123,30 @@ public final class MihomoCore {
         });
     }
 
+    public interface ReadyCallback {
+        /** 在内核线程上回调；ok=false 时 message 为原因。 */
+        void onResult(boolean ok, String message);
+    }
+
+    /**
+     * 后台确保内核就绪（单实例、监听口已开、固定节点已选中）后回调。
+     * 加载走内核代理的账号页面前调用，避免页面请求抢在内核启动完成之前发出去、吃到 connection refused。
+     * 已经在运行时几乎是瞬时返回。
+     */
+    public static void whenReady(Context ctx, AccountsStore store, ReadyCallback cb) {
+        final Context app = ctx.getApplicationContext();
+        EXEC.execute(() -> {
+            List<Account> snapshot;
+            List<MihomoSub> subs;
+            synchronized (store) {
+                snapshot = new ArrayList<>(store.all());
+                subs = store.getSubscriptions();
+            }
+            Result r = ensureRunning(app, subs, snapshot);
+            cb.onResult(r.ok, r.message);
+        });
+    }
+
     /** 在内核线程上执行任意阻塞任务（配置页刷新节点用），保证与启动 / 重载串行。 */
     public static void runOnCoreThread(Runnable r) {
         EXEC.execute(r);
@@ -151,7 +175,7 @@ public final class MihomoCore {
                 MihomoConfigBuilder.DEFAULT_HEALTH_URL);
         String hash = sha256(yaml);
 
-        boolean alive = MihomoController.alive(HOST, CONTROLLER_PORT, secret);
+        boolean alive = aliveStable(secret);
         // 配置没变就不必再写盘 / 重载（onResume 会频繁调用到这里）
         if (alive && cfg.isFile() && hash.equals(readText(hashFile))) {
             return withSelections(waitForListeners(entries, null, 10_000), entries, secret);
@@ -167,10 +191,28 @@ public final class MihomoCore {
                 writeQuietly(hashFile, hash);
                 return withSelections(waitForListeners(entries, null, 30_000), entries, secret);
             }
-            // 热重载失败：能杀就杀掉重来，遗留进程（句柄丢失）则只能报错
-            if (process == null) return new Result(false, "reload_failed" + logTail(home));
+            // 热重载失败：停掉重来（句柄丢失的遗留进程由下面的 killStale 清掉）
+            launcherLog(ctx, "reload failed, restarting core");
             stopLocked();
         }
+
+        // 单实例：走到这里说明没有一个"能正常响应"的内核。可能还有遗留 / 卡死的进程占着端口，
+        // 不清掉的话新进程会 bind 失败、抢不到缓存文件锁，成为废进程（日志里的 address already in use）。
+        if (process != null && !isRunning(process)) process = null;
+        killStale(ctx);
+
+        Result started = startOnce(ctx, home, cfg, entries, secret, hash, hashFile);
+        if (!started.ok && isPortOrLockConflict(started.message)) {
+            launcherLog(ctx, "start failed (" + started.message.split("\n", 2)[0] + "), cleaning up and retrying once");
+            killStale(ctx);
+            started = startOnce(ctx, home, cfg, entries, secret, hash, hashFile);
+        }
+        return started;
+    }
+
+    /** 拉起进程并等到 controller / 监听口就绪、固定节点选中。 */
+    private static Result startOnce(Context ctx, File home, File cfg, List<MihomoConfigBuilder.Entry> entries,
+                                    String secret, String hash, File hashFile) {
 
         try {
             File log = new File(home, "core.log");
@@ -196,7 +238,7 @@ public final class MihomoCore {
                 process = null;
                 return new Result(false, "exited" + logTail(home));
             }
-            if (MihomoController.alive(HOST, CONTROLLER_PORT, secret)) {
+            if (MihomoController.alive(HOST, CONTROLLER_PORT, secret, 2500)) {
                 writeQuietly(hashFile, hash);
                 return withSelections(
                         waitForListeners(entries, process, deadline - System.currentTimeMillis()),
@@ -206,6 +248,53 @@ public final class MihomoCore {
         }
         stopLocked();
         return new Result(false, "timeout" + logTail(home));
+    }
+
+    /** 日志里出现这些说明新进程和旧进程抢资源了（端口被占 / 缓存文件锁超时）。 */
+    static boolean isPortOrLockConflict(String message) {
+        if (message == null) return false;
+        return message.contains("address already in use") || message.contains("can't open cache file")
+                || message.startsWith("exited");
+    }
+
+    /**
+     * controller 是否存活。端口开着但没响应时多试几次（后台刚解冻的内核会慢），
+     * 端口根本没开则立刻判定没在跑，冷启动不会白等。
+     */
+    private static boolean aliveStable(String secret) {
+        for (int i = 0; i < 2; i++) {
+            if (MihomoController.alive(HOST, CONTROLLER_PORT, secret, 2500)) return true;
+            if (!portOpen(CONTROLLER_PORT)) return false;
+            sleep(300);
+        }
+        return false;
+    }
+
+    /**
+     * 清掉所有 mihomo 进程（上次应用进程遗留的孤儿、卡死的、本进程的），并等端口释放。
+     *
+     * @return 清掉的进程数
+     */
+    static int killStale(Context ctx) {
+        File proc = new File("/proc");
+        int self = android.os.Process.myPid();
+        List<Integer> pids = MihomoProcs.findPids(proc, "libmihomo.so", self);
+        if (pids.isEmpty()) {
+            process = null;
+            return 0;
+        }
+        for (int pid : pids) {
+            launcherLog(ctx, "kill stale core pid=" + pid);
+            android.os.Process.killProcess(pid);
+        }
+        process = null;
+        long deadline = System.currentTimeMillis() + 4000;
+        while (System.currentTimeMillis() < deadline) {
+            boolean gone = MihomoProcs.findPids(proc, "libmihomo.so", self).isEmpty();
+            if (gone && !portOpen(CONTROLLER_PORT)) break;
+            sleep(100);
+        }
+        return pids.size();
     }
 
     /**
