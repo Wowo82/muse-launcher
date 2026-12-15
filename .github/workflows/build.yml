@@ -66,6 +66,9 @@ jobs:
           fi
 
       - name: Build release APK
+        env:
+          # PR 构建里 GITHUB_SHA 是合并提交；用 PR 头提交，日志里的构建标识才能和提交对上
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: ./gradlew assembleRelease --stacktrace
 
       - name: Verify APK signature
