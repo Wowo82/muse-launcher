@@ -12,6 +12,8 @@ android {
         targetSdk 34
         versionCode 9
         versionName "1.6.0"
+        // 日志里带上构建标识，分辨手机上装的是哪一版（CI 里取提交哈希）
+        buildConfigField "String", "GIT_SHA", "\"${(System.getenv('GITHUB_SHA') ?: 'dev').take(7)}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 

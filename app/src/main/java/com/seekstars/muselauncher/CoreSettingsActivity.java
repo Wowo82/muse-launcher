@@ -186,8 +186,10 @@ public class CoreSettingsActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || busy) return;
                 MihomoNodeCache c = store.getCoreNodeCache();
-                statusView.setText(getString(alive ? R.string.core_status_running : R.string.core_status_stopped,
-                        c.nodes.size(), usingAccounts()));
+                String text = getString(alive ? R.string.core_status_running : R.string.core_status_stopped,
+                        c.nodes.size(), usingAccounts());
+                if (MihomoCore.isVpnActive(this)) text += "\n" + getString(R.string.core_vpn_warning);
+                statusView.setText(text);
             });
         }).start();
     }

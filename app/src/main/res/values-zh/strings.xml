@@ -77,6 +77,8 @@
     <string name="toast_no_filechooser">无法打开文件选择器</string>
     <string name="toast_webview_recovered">页面出现异常，已自动恢复当前账号环境</string>
     <string name="toast_core_not_ready">内置 mihomo 未就绪，连接可能失败（可在 全局设置 → 内置 mihomo 查看日志）</string>
+    <string name="core_vpn_warning">⚠ 检测到系统 VPN 正在运行。内核连接节点的流量可能被它拦截或绕路，表现为所有节点都超时。请在该 VPN 的「分应用代理 / 绕过」里把本应用设为绕过。</string>
+    <string name="toast_core_node_failing">所选节点连续连接失败，请到账号设置换一个节点，或在 全局设置 → 内置 mihomo 重新测速。</string>
     <string name="toast_store_recovered">账号数据出现异常，已自动从备份恢复</string>
     <string name="toast_store_corrupt">账号数据损坏且无法自动恢复，原始内容已留底</string>
     <string name="toast_profile_create_failed">创建隔离环境失败：%s</string>

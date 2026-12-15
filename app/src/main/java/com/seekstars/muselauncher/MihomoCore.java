@@ -163,6 +163,7 @@ public final class MihomoCore {
 
     private static Result ensureRunningInner(Context ctx, List<MihomoSub> subs, List<Account> accounts) {
         if (!isBundled(ctx)) return new Result(false, "core_missing");
+        logEnvironmentOnce(ctx);
         List<MihomoConfigBuilder.Entry> entries = MihomoConfigBuilder.entriesFor(accounts);
         if (!entries.isEmpty() && (subs == null || subs.isEmpty())) {
             return new Result(false, "no_subscription");
@@ -187,7 +188,7 @@ public final class MihomoCore {
         }
         if (alive) {
             if (MihomoController.reload(HOST, CONTROLLER_PORT, secret, cfg.getAbsolutePath())) {
-                launcherLog(ctx, "reload config (" + entries.size() + " listeners)");
+                launcherLog(ctx, "reload config (" + entries.size() + " listeners) vpn=" + isVpnActive(ctx));
                 writeQuietly(hashFile, hash);
                 return withSelections(waitForListeners(entries, null, 30_000), entries, secret);
             }
@@ -227,7 +228,7 @@ public final class MihomoCore {
             // 追加而不是覆盖：这样界面上"清空日志"截断文件时，内核后续写入不会留下空洞
             pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log));
             process = pb.start();
-            launcherLog(ctx, "start core (" + entries.size() + " listeners)");
+            launcherLog(ctx, "start core (" + entries.size() + " listeners) vpn=" + isVpnActive(ctx));
         } catch (IOException e) {
             return new Result(false, "start_failed: " + e.getMessage());
         }
@@ -333,6 +334,56 @@ public final class MihomoCore {
 
     public static synchronized void stop() {
         stopLocked();
+    }
+
+    // ---------- 网络环境诊断 ----------
+
+    private static boolean envLogged;
+
+    /**
+     * 系统里是否有 VPN 网络在运行。内核是独立进程，它连节点服务器的出站流量会走进这个 VPN：
+     * VPN 把这些流量拦掉或绕路时，表现就是节点全部 i/o timeout。
+     */
+    public static boolean isVpnActive(Context ctx) {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                    ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    /** 一行环境描述：构建标识 + 网络类型 + VPN。每个应用进程只写一次启动器日志。 */
+    private static synchronized void logEnvironmentOnce(Context ctx) {
+        if (envLogged) return;
+        envLogged = true;
+        StringBuilder net = new StringBuilder();
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                    ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                for (android.net.Network n : cm.getAllNetworks()) {
+                    android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                    if (c == null || c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) continue;
+                    String t = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? "wifi"
+                            : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ? "cellular"
+                            : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ? "ethernet" : "other";
+                    if (net.length() > 0) net.append(',');
+                    net.append(t);
+                    if (c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) net.append("(ok)");
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        launcherLog(ctx, "env app=" + BuildConfig.VERSION_NAME + "+" + BuildConfig.GIT_SHA
+                + " sdk=" + android.os.Build.VERSION.SDK_INT
+                + " abi=" + (android.os.Build.SUPPORTED_ABIS.length > 0 ? android.os.Build.SUPPORTED_ABIS[0] : "?")
+                + " net=" + (net.length() == 0 ? "none" : net) + " vpn=" + isVpnActive(ctx));
     }
 
     /** controller 是否存活（内核是否在跑）。阻塞调用。 */

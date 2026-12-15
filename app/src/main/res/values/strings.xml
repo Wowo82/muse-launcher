@@ -77,6 +77,8 @@
     <string name="toast_no_filechooser">Unable to open file picker</string>
     <string name="toast_webview_recovered">Page encountered an error; account session recovered automatically</string>
     <string name="toast_core_not_ready">Built-in mihomo is not ready, the connection may fail (see logs in Global settings → Built-in mihomo)</string>
+    <string name="core_vpn_warning">⚠ A system VPN is running. The core\'s connections to your nodes may be blocked or rerouted by it, which looks like every node timing out. Exclude this app in that VPN\'s per-app / bypass list.</string>
+    <string name="toast_core_node_failing">The selected node keeps failing. Pick another node in the account settings, or re-test nodes in Global settings → Built-in mihomo.</string>
     <string name="toast_store_recovered">Account data had an issue and was restored from backup</string>
     <string name="toast_store_corrupt">Account data is corrupted and could not be auto-restored; original data preserved</string>
     <string name="toast_profile_create_failed">Failed to create isolated environment: %s</string>

@@ -1884,10 +1884,17 @@ public class MainActivity extends AppCompatActivity {
         long now = SystemClock.uptimeMillis();
         long[] st = coreRecover.get(a.id);
         if (st == null || now - st[0] > 60_000) {
-            st = new long[]{now, 0};
+            st = new long[]{now, 0, 0};
             coreRecover.put(a.id, st);
         }
-        if (st[1] >= 2) return;
+        if (st[1] >= 2) {
+            // 重试用完仍然连不上：多半是所选节点本身不通 / 被系统 VPN 拦截，提示一次让用户去处理
+            if (st[2] == 0) {
+                st[2] = 1;
+                toast(getString(R.string.toast_core_node_failing));
+            }
+            return;
+        }
         st[1]++;
         final long id = a.id;
         MihomoCore.whenReady(this, store, (ok, message) -> runOnUiThread(() -> {
