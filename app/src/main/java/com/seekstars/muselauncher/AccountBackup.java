@@ -39,7 +39,9 @@ public final class AccountBackup {
             a.avatar = src.avatar;
             a.hasImage = false; // 图片文件不导出，导入后用文字头像
             a.shortcutToken = null;
-            a.proxy = includeCredentials ? src.proxy : stripProxyCredentials(src.proxy);
+            a.coreNode = src.coreNode;
+            // 内核账号的 proxy 只是本机回环端口，不导出；导入端会重新分配
+            a.proxy = src.coreNode != null ? "" : (includeCredentials ? src.proxy : stripProxyCredentials(src.proxy));
             a.tags = src.tags != null ? new ArrayList<>(src.tags) : new ArrayList<>();
             copies.add(a);
         }

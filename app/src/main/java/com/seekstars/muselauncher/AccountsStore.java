@@ -29,6 +29,10 @@ public class AccountsStore {
     private static final String KEY_SHARED_SPACE_ENABLED = "shared_space_enabled_v2";
     private static final String KEY_SHARED_AUTO_ARCHIVE = "shared_space_auto_archive";
     private static final String KEY_LANGUAGE = "app_language";
+    private static final String KEY_CORE_SUB = "core_subscription";
+    private static final String KEY_CORE_SUBS = "core_subscriptions";
+    private static final String KEY_CORE_SUB_SEQ = "core_subscription_seq";
+    private static final String KEY_CORE_NODES = "core_nodes";
 
     private final KeyValueStore prefs;
     private final ProxyCrypto proxyCrypto;
@@ -137,6 +141,7 @@ public class AccountsStore {
             c.hasImage = a.hasImage;
             c.shortcutToken = a.shortcutToken;
             c.proxy = toPersistedProxy(a.proxy);
+            c.coreNode = a.coreNode;
             c.tags = a.tags != null ? new ArrayList<>(a.tags) : new ArrayList<>();
             copies.add(c);
         }
@@ -287,7 +292,9 @@ public class AccountsStore {
                 existing.avatar = src.avatar == null || src.avatar.isEmpty() ? "m" : src.avatar;
                 existing.hasImage = false;
                 existing.shortcutToken = null;
-                existing.proxy = src.proxy == null ? "" : src.proxy;
+                existing.coreNode = src.coreNode;
+                // 内核账号的监听端口是本机分配的，导入后清空，由 MihomoConfigBuilder.assignPorts 重新分配
+                existing.proxy = src.coreNode != null || src.proxy == null ? "" : src.proxy;
                 existing.tags = src.tags != null ? new ArrayList<>(src.tags) : new ArrayList<>();
                 count++;
                 continue;
@@ -302,7 +309,8 @@ public class AccountsStore {
             a.avatar = src.avatar == null || src.avatar.isEmpty() ? "m" : src.avatar;
             a.hasImage = false;
             a.shortcutToken = null;
-            a.proxy = src.proxy == null ? "" : src.proxy;
+            a.coreNode = src.coreNode;
+            a.proxy = src.coreNode != null || src.proxy == null ? "" : src.proxy;
             a.tags = src.tags != null ? new ArrayList<>(src.tags) : new ArrayList<>();
             accounts.add(a);
             count++;
@@ -423,5 +431,60 @@ public class AccountsStore {
 
     public synchronized void setLanguage(String language) {
         prefs.putString(KEY_LANGUAGE, LocaleHelper.normalize(language));
+    }
+
+    /**
+     * 内置内核的订阅列表（可多个同时使用）。订阅链接等同密码，整份 JSON 走 Keystore 加密；
+     * 加密不可用时退回明文（与 toPersistedProxy 一致）。旧版本只有一个订阅地址，首次读取时迁移为 s1。
+     */
+    public synchronized List<MihomoSub> getSubscriptions() {
+        String raw = prefs.getString(KEY_CORE_SUBS, "");
+        if (raw != null && !raw.isEmpty()) {
+            String json = ProxyCrypto.isEncrypted(raw) ? proxyCrypto.decrypt(raw) : raw;
+            return MihomoSub.fromJson(json);
+        }
+        String legacy = prefs.getString(KEY_CORE_SUB, "");
+        if (legacy != null && !legacy.isEmpty()) {
+            String url = ProxyCrypto.isEncrypted(legacy) ? proxyCrypto.decrypt(legacy) : legacy;
+            if (url != null && !url.trim().isEmpty()) {
+                List<MihomoSub> migrated = new ArrayList<>();
+                migrated.add(new MihomoSub("s1", "", url.trim()));
+                setSubscriptions(migrated);
+                prefs.putString(KEY_CORE_SUB, "");
+                prefs.putLong(KEY_CORE_SUB_SEQ, 1L);
+                return migrated;
+            }
+        }
+        return new ArrayList<>();
+    }
+
+    public synchronized void setSubscriptions(List<MihomoSub> subs) {
+        if (subs == null || subs.isEmpty()) {
+            prefs.putString(KEY_CORE_SUBS, "");
+            return;
+        }
+        String json = MihomoSub.toJson(subs);
+        String enc = proxyCrypto.encrypt(json);
+        prefs.putString(KEY_CORE_SUBS, enc != null ? enc : json);
+    }
+
+    /** 单调递增的订阅 id（s1、s2…），删除订阅后也不复用，避免账号里的旧引用串到新订阅上。 */
+    public synchronized String nextSubId() {
+        int n = (int) Math.max(prefs.getLong(KEY_CORE_SUB_SEQ, 0L), 0L);
+        for (MihomoSub s : getSubscriptions()) {
+            if (s.id.matches("s\\d+")) n = Math.max(n, Integer.parseInt(s.id.substring(1)));
+        }
+        n++;
+        prefs.putLong(KEY_CORE_SUB_SEQ, n);
+        return "s" + n;
+    }
+
+    /** 最近一次在全局设置里更新订阅得到的节点（含测速结果）。 */
+    public synchronized MihomoNodeCache getCoreNodeCache() {
+        return MihomoNodeCache.fromJson(prefs.getString(KEY_CORE_NODES, ""));
+    }
+
+    public synchronized void setCoreNodes(java.util.List<MihomoController.Node> nodes) {
+        prefs.putString(KEY_CORE_NODES, new MihomoNodeCache(System.currentTimeMillis(), nodes).toJson());
     }
 }

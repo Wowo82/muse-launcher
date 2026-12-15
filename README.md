@@ -42,7 +42,8 @@ Muse Launcher 用 AndroidX WebView 的 **Multi-Profile** 能力，给每个账�
 | 🌍 多语言支持（v1.5.1） | 全局设置支持切换 **跟随系统 / 简体中文 / English**，原生界面与 WebView 语言同步生效 |
 | 🌐 每账号独立代理 | 支持 `http` / `https` / `socks5`，支持**带账密**的代理（以 Android Keystore AES/GCM 加密落盘），切换账号即时生效 |
 | 📡 代理测活与出口 IP | 一键测试代理连通性（10 秒超时，显示耗时、**协议与出口 IP / 国家**），**测活通过才允许保存** |
-| 🔌 Clash 端口探测 | 自动扫描本机 Clash 端口 `7890–7899` 并逐口判定 HTTP / SOCKS5 协议，一键填入 |
+| 🔌 mihomo / Clash 探测 | 优先通过 mihomo `external-controller`（`9090` / `9097`，`/version` + `/configs`）读取真实 `mixed-port` / `port` / `socks-port`；读不到再退回扫描 `7890–7899` 并逐口判定 HTTP / SOCKS5，一键填入。代理地址同时接受 `socks5h://` / `socks4a://` 写法 |
+| 🧩 内置 mihomo 内核 + 订阅 | APK 自带 mihomo（arm64）。在账号配置页勾选「使用内置 mihomo」、填订阅地址并「更新并加载节点」，可选自动（最低延迟）或固定节点；每个账号独占一个 `127.0.0.1` 本地端口并绑定自己的节点，账号间出口互不影响。支持**多个订阅同时使用**（每个订阅一个 provider，账号可选「全部订阅自动」「某订阅自动」或某订阅里的固定节点，同名节点按订阅区分）。订阅地址走 Keystore 加密保存 |
 | 💾 账号备份导出 / 导入（v1.6.0） | 全局设置支持 JSON 备份与恢复（默认不含代理账密，显式勾选才包含；导入按 ID 原地更新避免重复建号） |
 | 🟢 登录状态识别 | 基于 muse.ai 登录会话 cookie 判断，匿名访问不会误判为已登录 |
 | 🔍 搜索过滤 | 抽屉顶部搜索框，按**名称 + 标签**实时过滤列表和侧栏头像 |
@@ -192,3 +193,42 @@ adb shell am start -n com.seekstars.muselauncher/.MainActivity \
 
 - [Muse Launcher for Windows](https://github.com/seekstars306/muse-launcher-windows) — Windows WPF + WebView2 multi-account launcher / 对应的 Windows 版
 - [LINUX DO](https://linux.do/) — Community & feedback / 交流与反馈社区
+
+
+## 构建内置 mihomo 内核
+
+内核二进制不入库，构建前执行一次（CI 已自动执行）：
+
+```bash
+./scripts/fetch-mihomo.sh   # 下载 MetaCubeX/mihomo 的 android-arm64 版并校验 SHA-256
+```
+
+没执行时照常能编译，只是配置页会提示"此版本未内置内核"。升级内核：改脚本里的 `VERSION` 与 `SHA256`。
+
+内置内核的安全约定：每个账号的策略组都把 `REJECT` 放在第一位，订阅没加载或所选节点被订阅删除时流量会被拦截，**不会回落直连**（实测 mihomo 的空策略组默认走 COMPATIBLE=直连，会泄露真实 IP）。
+
+## 固定签名
+
+CI 用仓库 Secrets 里的固定密钥给 release APK 签名，同一密钥签出的版本可以直接覆盖安装升级：
+
+| Secret | 内容 |
+| --- | --- |
+| `MUSE_KEYSTORE_BASE64` | 密钥库文件（PKCS12）的 base64 |
+| `MUSE_KEYSTORE_PASSWORD` / `MUSE_KEY_PASSWORD` | 库密码 / 密钥密码（PKCS12 两者相同） |
+| `MUSE_KEY_ALIAS` | 密钥别名 |
+
+构建结束会用 `apksigner` 校验证书 SHA-256 指纹，和 `.github/workflows/build.yml` 里固定的指纹不一致就让构建失败，避免误用别的密钥。**务必另存一份密钥库**：GitHub Secrets 只能写入、无法读回，丢了就没法再发布可覆盖升级的版本。
+
+本地签名构建：
+
+```bash
+export KEYSTORE_PATH=/path/to/muse-launcher-release.keystore
+export KEYSTORE_PASSWORD=... KEY_ALIAS=muse KEY_PASSWORD=...
+./scripts/fetch-mihomo.sh && ./gradlew assembleRelease
+```
+
+### 内核启动稳定性
+
+- **单实例**：启动前扫描 `/proc` 清掉所有 `libmihomo.so` 进程（上次应用进程遗留的孤儿、被系统冻结而卡死的），等端口释放后再拉起；起不来（端口被占 / 缓存锁）时清理后自动重试一次。此前日志里的 `address already in use` + `can't open cache file` 就是旧内核没被识别、又拉起了第二个。
+- **启动闸门**：走内置内核的账号，页面等内核就绪（监听口已开、固定节点已选中）再加载，不再和内核启动抢跑。
+- **自愈**：页面遇到代理类错误（代理连接失败 / 隧道失败 / 连接被拒）时自动确保内核在跑并重载，每个账号每分钟最多 2 次。

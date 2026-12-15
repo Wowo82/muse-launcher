@@ -12,6 +12,8 @@ android {
         targetSdk 34
         versionCode 9
         versionName "1.6.0"
+        // 日志里带上构建标识，分辨手机上装的是哪一版（CI 里取提交哈希）
+        buildConfigField "String", "GIT_SHA", "\"${(System.getenv('HEAD_SHA') ?: System.getenv('GITHUB_SHA') ?: 'dev').take(7)}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -19,6 +21,15 @@ android {
 
     buildFeatures {
         buildConfig true
+    }
+
+    packaging {
+        jniLibs {
+            // 内置 mihomo 以 libmihomo.so 形式随包，必须解压到 nativeLibraryDir 才能被执行
+            useLegacyPackaging = true
+            // 不让 AGP 对 Go 二进制做 strip
+            keepDebugSymbols += '**/libmihomo.so'
+        }
     }
 
     signingConfigs {

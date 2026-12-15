@@ -86,6 +86,10 @@ public class ProxyHelper {
     /** 统一代理地址格式：补全 scheme（默认 http） */
     public static String normalize(String p) {
         String lower = p.toLowerCase();
+        // curl / mihomo 常见写法：socks5h（远端解析 DNS）、socks4a。Chromium 的 socks5:// 本就由代理端解析域名，
+        // 且 java.net.Proxy 只认 socks5/socks4，这里统一折成标准写法，避免被当成 http:// 加前缀。
+        if (lower.startsWith("socks5h://")) return "socks5://" + p.substring("socks5h://".length());
+        if (lower.startsWith("socks4a://")) return "socks4://" + p.substring("socks4a://".length());
         if (lower.startsWith("http://") || lower.startsWith("https://")
                 || lower.startsWith("socks5://") || lower.startsWith("socks4://")) {
             return p;

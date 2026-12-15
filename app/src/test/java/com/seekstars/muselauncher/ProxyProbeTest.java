@@ -147,4 +147,13 @@ public class ProxyProbeTest {
             assertEquals("http://127.0.0.1:" + port, r.proxyUrl());
         }
     }
+
+    @Test
+    public void normalizeFoldsSocks5hAndSocks4a() {
+        assertEquals("socks5://1.2.3.4:1080", ProxyHelper.normalize("socks5h://1.2.3.4:1080"));
+        assertEquals("socks5://u:p@1.2.3.4:1080", ProxyHelper.normalize("SOCKS5H://u:p@1.2.3.4:1080"));
+        assertEquals("socks4://1.2.3.4:1080", ProxyHelper.normalize("socks4a://1.2.3.4:1080"));
+        assertEquals("socks5://1.2.3.4:1080", ProxyHelper.normalize("socks5://1.2.3.4:1080"));
+        assertEquals("http://1.2.3.4:8080", ProxyHelper.normalize("1.2.3.4:8080"));
+    }
 }
