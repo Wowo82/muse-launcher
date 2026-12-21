@@ -790,6 +790,43 @@ public final class MediaDownloadHelper {
         if (listener != null && listener.isCancelled()) {
             throw new DownloadCancelledException();
         }
+        LocalProxyRelay tempRelay = null;
+        String effectiveProxyUrl = proxyUrl;
+        try {
+            if (proxyUrl != null && !proxyUrl.trim().isEmpty()) {
+                String existingRelay = ProxyHelper.getLocalRelayUrlFor(proxyUrl);
+                if (existingRelay != null) {
+                    effectiveProxyUrl = existingRelay;
+                } else {
+                    LocalProxyRelay.UpstreamSpec spec = LocalProxyRelay.UpstreamSpec.parse(proxyUrl);
+                    if (spec != null && (spec.scheme == LocalProxyRelay.Scheme.SOCKS5
+                            || spec.scheme == LocalProxyRelay.Scheme.SOCKS4
+                            || spec.scheme == LocalProxyRelay.Scheme.HTTPS)) {
+                        tempRelay = new LocalProxyRelay();
+                        if (tempRelay.start() && tempRelay.setUpstream(proxyUrl)) {
+                            effectiveProxyUrl = tempRelay.getLocalProxyUrl();
+                        }
+                    }
+                }
+            }
+            return downloadViaHttpInternal(ctx, urlStr, userAgent, referer, contentDisposition,
+                    mimeType, cookieManager, effectiveProxyUrl, customTreeUri, listener);
+        } finally {
+            if (tempRelay != null) tempRelay.stop();
+        }
+    }
+
+    private static SavedMedia downloadViaHttpInternal(
+            Context ctx,
+            String urlStr,
+            String userAgent,
+            String referer,
+            String contentDisposition,
+            String mimeType,
+            CookieManager cookieManager,
+            String proxyUrl,
+            String customTreeUri,
+            DownloadProgressListener listener) throws IOException {
         ProxySpec proxySpec = parseProxy(proxyUrl);
         if (proxySpec != null && proxySpec.user != null) {
             System.setProperty("jdk.http.auth.tunneling.disabledSchemes", "");

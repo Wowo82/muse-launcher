@@ -25,6 +25,16 @@ public class Account {
     public List<String> tags = new ArrayList<>();
     /** 登录态：运行时从 CookieManager 探测，不持久化 */
     public boolean logged;
+    /** 周额已用百分比（0~100，-1 表示尚未探测） */
+    public int weeklyPercentUsed = -1;
+    /** 周额重置时间戳（Unix 毫秒，0 表示未知） */
+    public long weeklyResetAtMs;
+    /** 额外使用额度余额（-1 表示尚未探测） */
+    public long topupBalance = -1L;
+    /** Muse 返回的额外额度展示文案（如「已使用 0%（剩余 310 亿个词元）」），用于准确换算 xxxB */
+    public String topupLabel = "";
+    /** 是否处于休眠组（已退出登录、移出左侧栏，仅在侧栏「休眠组」点击「登录」后移出并唤醒） */
+    public boolean hibernated;
 
     public Account(long id, String name) {
         this.id = id;

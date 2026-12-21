@@ -28,6 +28,11 @@ final class AccountJsonCodec {
                 JSONArray tagArr = new JSONArray();
                 for (String t : a.tags) tagArr.put(t);
                 o.put("tags", tagArr);
+                if (a.weeklyPercentUsed >= 0) o.put("weeklyPercentUsed", a.weeklyPercentUsed);
+                if (a.weeklyResetAtMs > 0L) o.put("weeklyResetAtMs", a.weeklyResetAtMs);
+                if (a.topupBalance >= 0L) o.put("topupBalance", a.topupBalance);
+                if (a.topupLabel != null && !a.topupLabel.isEmpty()) o.put("topupLabel", a.topupLabel);
+                if (a.hibernated) o.put("hibernated", true);
                 arr.put(o);
             }
             return arr.toString();
@@ -70,6 +75,11 @@ final class AccountJsonCodec {
                         if (!t.isEmpty()) a.tags.add(t);
                     }
                 }
+                a.weeklyPercentUsed = o.optInt("weeklyPercentUsed", -1);
+                a.weeklyResetAtMs = o.optLong("weeklyResetAtMs", 0L);
+                a.topupBalance = o.optLong("topupBalance", -1L);
+                a.topupLabel = o.optString("topupLabel", "");
+                a.hibernated = o.optBoolean("hibernated", false);
                 out.add(a);
             } catch (Exception ignoredEntry) {
                 // 单条损坏不影响其余条目

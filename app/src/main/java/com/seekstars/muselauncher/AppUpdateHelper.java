@@ -222,20 +222,81 @@ public final class AppUpdateHelper {
         }
     }
 
-    /** 拉取最新 Release 元数据（优先使用当前账号代理，代理不通时自动回退直连） */
+    /**
+     * 从 GitHub `/releases/latest` 的 302 跳转目标（如 `.../releases/tag/v1.7.0`）解析精简版 ReleaseInfo。
+     * 当 api.github.com 在共享代理出口遭遇 403 限流时作为零限流兜底，确保能准确判断是否已是最新版本。
+     */
+    public static ReleaseInfo parseReleaseFromRedirectUrl(String locationUrl) {
+        if (locationUrl == null || locationUrl.trim().isEmpty()) return null;
+        String clean = locationUrl.trim();
+        int q = clean.indexOf('?');
+        if (q >= 0) clean = clean.substring(0, q);
+        int h = clean.indexOf('#');
+        if (h >= 0) clean = clean.substring(0, h);
+        String marker = "/releases/tag/";
+        int idx = clean.indexOf(marker);
+        if (idx < 0) return null;
+        String tag = clean.substring(idx + marker.length()).trim();
+        while (tag.endsWith("/")) tag = tag.substring(0, tag.length() - 1);
+        int slash = tag.indexOf('/');
+        if (slash >= 0) tag = tag.substring(0, slash);
+        String ver = normalizeVersion(tag);
+        if (ver.isEmpty() || parseVersionParts(ver) == null) return null;
+        return new ReleaseInfo(tag, ver, tag, "", "", "", 0L, clean);
+    }
+
+    /**
+     * 拉取最新 Release 元数据：
+     * 1. 若配置了代理，优先走代理查询 GitHub API；若 API 遇 403/429 限流或异常，先经同一代理改查 Web 302 重定向；
+     * 2. 代理通道不可用或未配代理时，依次走直连 GitHub API -> 直连 Web 302 重定向。
+     */
     public static ReleaseInfo fetchLatestRelease(String proxyUrl) throws IOException {
         IOException firstErr = null;
-        if (proxyUrl != null && !proxyUrl.trim().isEmpty()) {
-            try {
-                return fetchLatestReleaseOnce(proxyUrl.trim());
-            } catch (IOException e) {
-                firstErr = e;
-            }
-        }
+        String trimmedProxy = proxyUrl == null ? "" : proxyUrl.trim();
+        LocalProxyRelay tempRelay = null;
+        String effectiveProxy = trimmedProxy;
         try {
-            return fetchLatestReleaseOnce(null);
-        } catch (IOException directErr) {
-            throw firstErr != null ? firstErr : directErr;
+            if (!trimmedProxy.isEmpty()) {
+                // 优先复用已有本地转发层；若为 SOCKS5/HTTPS 带账密代理，临时经本地 HTTP 转发层规避 Android HttpURLConnection 认证缺陷
+                String existingRelay = ProxyHelper.getLocalRelayUrlFor(trimmedProxy);
+                if (existingRelay != null) {
+                    effectiveProxy = existingRelay;
+                } else {
+                    LocalProxyRelay.UpstreamSpec spec = LocalProxyRelay.UpstreamSpec.parse(trimmedProxy);
+                    if (spec != null && (spec.scheme == LocalProxyRelay.Scheme.SOCKS5
+                            || spec.scheme == LocalProxyRelay.Scheme.SOCKS4
+                            || spec.scheme == LocalProxyRelay.Scheme.HTTPS)) {
+                        tempRelay = new LocalProxyRelay();
+                        if (tempRelay.start() && tempRelay.setUpstream(trimmedProxy)) {
+                            effectiveProxy = tempRelay.getLocalProxyUrl();
+                        }
+                    }
+                }
+                try {
+                    return fetchLatestReleaseViaApiOrRedirect(effectiveProxy);
+                } catch (IOException e) {
+                    firstErr = e;
+                }
+            }
+            try {
+                return fetchLatestReleaseViaApiOrRedirect(null);
+            } catch (IOException directErr) {
+                throw firstErr != null ? firstErr : directErr;
+            }
+        } finally {
+            if (tempRelay != null) tempRelay.stop();
+        }
+    }
+
+    private static ReleaseInfo fetchLatestReleaseViaApiOrRedirect(String proxyUrl) throws IOException {
+        try {
+            return fetchLatestReleaseOnce(proxyUrl);
+        } catch (IOException apiErr) {
+            try {
+                return fetchLatestReleaseViaWebRedirect(proxyUrl);
+            } catch (IOException webErr) {
+                throw apiErr;
+            }
         }
     }
 
@@ -259,6 +320,40 @@ public final class AppUpdateHelper {
         } finally {
             conn.disconnect();
         }
+    }
+
+    /** 绕过 GitHub API 60次/小时 限流：请求 `/releases/latest` 的 302 Location 头解析最新版本号 */
+    private static ReleaseInfo fetchLatestReleaseViaWebRedirect(String proxyUrl) throws IOException {
+        String currentUrl = RELEASES_WEB_URL;
+        for (int hop = 0; hop < 5; hop++) {
+            HttpURLConnection conn = openSingleConnection(
+                    currentUrl, proxyUrl, "text/html", 10000, 12000);
+            try {
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.isEmpty()) {
+                        throw new IOException("Redirect without Location");
+                    }
+                    String resolved = new URL(new URL(currentUrl), loc).toString();
+                    ReleaseInfo info = parseReleaseFromRedirectUrl(resolved);
+                    if (info != null) return info;
+                    currentUrl = resolved;
+                    continue;
+                }
+                if (code >= 200 && code < 300) {
+                    ReleaseInfo info = parseReleaseFromRedirectUrl(conn.getURL().toString());
+                    if (info != null) return info;
+                }
+                throw new IOException("Web release check HTTP " + code);
+            } finally {
+                conn.disconnect();
+            }
+        }
+        throw new IOException("Web release redirect did not resolve tag");
     }
 
     /**
@@ -450,7 +545,7 @@ public final class AppUpdateHelper {
         }
     }
 
-    private static HttpURLConnection openConnectionWithRedirects(
+    private static HttpURLConnection openSingleConnection(
             String urlStr, String proxyUrl, String accept,
             int connectTimeoutMs, int readTimeoutMs) throws IOException {
         MediaDownloadHelper.ProxySpec proxySpec = MediaDownloadHelper.parseProxy(proxyUrl);
@@ -466,31 +561,41 @@ public final class AppUpdateHelper {
                 }
             });
         }
+        URL u = new URL(urlStr);
+        HttpURLConnection conn;
+        if (proxySpec != null) {
+            Proxy proxy = new Proxy(proxySpec.type,
+                    InetSocketAddress.createUnresolved(proxySpec.host, proxySpec.port));
+            conn = (HttpURLConnection) u.openConnection(proxy);
+            if (proxySpec.type == Proxy.Type.HTTP && proxySpec.user != null) {
+                String cred = proxySpec.user + ":" + proxySpec.pass;
+                String encoded = Base64.encodeToString(
+                        cred.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                conn.setRequestProperty("Proxy-Authorization", "Basic " + encoded);
+            }
+        } else {
+            conn = (HttpURLConnection) u.openConnection();
+        }
+        conn.setInstanceFollowRedirects(false);
+        conn.setConnectTimeout(connectTimeoutMs);
+        conn.setReadTimeout(readTimeoutMs);
+        conn.setRequestProperty("User-Agent", "MuseLauncher/" + BuildConfig.VERSION_NAME);
+        if (accept != null && !accept.isEmpty()) {
+            conn.setRequestProperty("Accept", accept);
+            if ("application/vnd.github+json".equals(accept)) {
+                conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+            }
+        }
+        return conn;
+    }
 
+    static HttpURLConnection openConnectionWithRedirects(
+            String urlStr, String proxyUrl, String accept,
+            int connectTimeoutMs, int readTimeoutMs) throws IOException {
         String currentUrl = urlStr;
         for (int redirect = 0; redirect < 8; redirect++) {
-            URL u = new URL(currentUrl);
-            HttpURLConnection conn;
-            if (proxySpec != null) {
-                Proxy proxy = new Proxy(proxySpec.type,
-                        InetSocketAddress.createUnresolved(proxySpec.host, proxySpec.port));
-                conn = (HttpURLConnection) u.openConnection(proxy);
-                if (proxySpec.type == Proxy.Type.HTTP && proxySpec.user != null) {
-                    String cred = proxySpec.user + ":" + proxySpec.pass;
-                    String encoded = Base64.encodeToString(
-                            cred.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-                    conn.setRequestProperty("Proxy-Authorization", "Basic " + encoded);
-                }
-            } else {
-                conn = (HttpURLConnection) u.openConnection();
-            }
-            conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(connectTimeoutMs);
-            conn.setReadTimeout(readTimeoutMs);
-            conn.setRequestProperty("User-Agent", "MuseLauncher/" + BuildConfig.VERSION_NAME);
-            if (accept != null && !accept.isEmpty()) {
-                conn.setRequestProperty("Accept", accept);
-            }
+            HttpURLConnection conn = openSingleConnection(
+                    currentUrl, proxyUrl, accept, connectTimeoutMs, readTimeoutMs);
             int code = conn.getResponseCode();
             if (code == HttpURLConnection.HTTP_MOVED_PERM
                     || code == HttpURLConnection.HTTP_MOVED_TEMP
@@ -501,7 +606,7 @@ public final class AppUpdateHelper {
                 if (loc == null || loc.isEmpty()) {
                     throw new IOException("Redirect without Location");
                 }
-                currentUrl = new URL(u, loc).toString();
+                currentUrl = new URL(new URL(currentUrl), loc).toString();
                 continue;
             }
             if (code < 200 || code >= 300) {

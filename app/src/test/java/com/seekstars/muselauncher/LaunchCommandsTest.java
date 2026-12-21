@@ -32,6 +32,11 @@ public class LaunchCommandsTest {
         assertEquals(-1L, c.delAccountId);
         assertFalse(c.hasDarkTheme);
         assertFalse(c.darkTheme);
+        assertFalse(c.openPlugins);
+        assertNull(c.installPluginZip);
+        assertNull(c.launchPlugin);
+        assertNull(c.uninstallPlugin);
+        assertNull(c.pluginFuelMode);
     }
 
     @Test
@@ -56,6 +61,11 @@ public class LaunchCommandsTest {
         e.put("add_account", true);
         e.put("del_account", 9L);
         e.put("dark_theme", true);
+        e.put("open_plugins", true);
+        e.put("install_plugin_zip", "/data/local/tmp/night-watch.zip");
+        e.put("launch_plugin", "night-watch");
+        e.put("uninstall_plugin", "old-plugin");
+        e.put("plugin_fuel_mode", "demo");
 
         LaunchCommands c = LaunchCommands.parse(e);
         assertTrue(c.showDrawer);
@@ -74,6 +84,11 @@ public class LaunchCommandsTest {
         assertEquals(9L, c.delAccountId);
         assertTrue(c.hasDarkTheme);
         assertTrue(c.darkTheme);
+        assertTrue(c.openPlugins);
+        assertEquals("/data/local/tmp/night-watch.zip", c.installPluginZip);
+        assertEquals("night-watch", c.launchPlugin);
+        assertEquals("old-plugin", c.uninstallPlugin);
+        assertEquals("demo", c.pluginFuelMode);
     }
 
     /** am start 类型不匹配时（如 --es 传了本应 --ez 的键），必须安全回退到默认值而不是崩溃 */

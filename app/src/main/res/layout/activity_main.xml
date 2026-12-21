@@ -42,14 +42,6 @@
                         android:contentDescription="@string/cd_expand"
                         android:src="@drawable/ic_menu"
                         app:tint="@color/icon_primary" />
-
-                    <View
-                        android:layout_width="7dp"
-                        android:layout_height="7dp"
-                        android:layout_gravity="top|end"
-                        android:layout_marginTop="9dp"
-                        android:layout_marginEnd="9dp"
-                        android:background="@drawable/bg_notify" />
                 </FrameLayout>
 
                 <FrameLayout
@@ -397,6 +389,68 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- 待机选号状态（关闭启动自动加载或手动休眠当前账号后显示） -->
+                <LinearLayout
+                    android:id="@+id/standbyState"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@color/chat_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="30dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/standbyTile"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:background="@drawable/bg_mtile"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:text="m"
+                        android:textColor="@color/m_blue"
+                        android:textSize="33sp"
+                        android:textStyle="bold|italic"
+                        android:alpha="0.65" />
+
+                    <TextView
+                        android:id="@+id/standbyTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:text="@string/standby_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/standbySub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center"
+                        android:text="@string/standby_sub"
+                        android:textColor="@color/text_muted"
+                        android:textSize="12.5sp" />
+
+                    <TextView
+                        android:id="@+id/btnStandbyPick"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:background="@drawable/bg_blue_btn"
+                        android:paddingLeft="30dp"
+                        android:paddingRight="30dp"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:text="@string/standby_pick_btn"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="14.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
                 <!-- 加载失败遮罩：主框架加载错误时显示，可一键重试 -->
                 <LinearLayout
                     android:id="@+id/errorOverlay"
@@ -464,6 +518,45 @@
                         android:textColor="#FFFFFFFF"
                         android:textSize="14.5sp"
                         android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:id="@+id/errorSecondaryActions"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnErrorConfig"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_editbtn"
+                            android:paddingLeft="14dp"
+                            android:paddingRight="14dp"
+                            android:paddingTop="9dp"
+                            android:paddingBottom="9dp"
+                            android:text="@string/error_btn_config_proxy"
+                            android:textColor="@color/btn_gray_text"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnErrorUseDirect"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/bg_editbtn"
+                            android:paddingLeft="14dp"
+                            android:paddingRight="14dp"
+                            android:paddingTop="9dp"
+                            android:paddingBottom="9dp"
+                            android:text="@string/error_btn_clear_proxy"
+                            android:textColor="@color/btn_gray_text"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- 顶部极细渐变页面加载进度条（仅加载中显示，完成后平滑淡出） -->
@@ -1520,6 +1613,51 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <!-- 已安装扩展插件快捷入口（未安装插件时隐藏，保持侧栏极简） -->
+            <LinearLayout
+                android:id="@+id/btnDrawerPlugins"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="12dp"
+                android:layout_marginRight="12dp"
+                android:layout_marginBottom="6dp"
+                android:background="@drawable/bg_card"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:paddingTop="9dp"
+                android:paddingBottom="9dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/drawerPluginsIcon"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_plugins"
+                    app:tint="@color/blue" />
+
+                <TextView
+                    android:id="@+id/drawerPluginsTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="@string/pm_drawer_entry"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/drawerPluginsBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/blue"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <!-- 全局设置统一入口（收纳主题、自动审批分级、下载目录与版本更新） -->
             <LinearLayout
                 android:id="@+id/btnGlobalSettings"
@@ -1625,6 +1763,135 @@
         android:layout_width="16dp"
         android:layout_height="match_parent"
         android:visibility="gone" />
+
+    <!-- 扩展插件运行容器（按需挂载沙箱 WebView，退出即销毁释放内存） -->
+    <LinearLayout
+        android:id="@+id/pluginOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/bg"
+        android:clickable="true"
+        android:fitsSystemWindows="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/pluginHostBar"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:background="@color/rail_bg"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="8dp">
+
+            <TextView
+                android:id="@+id/pluginHostTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnPluginFuel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_editbtn"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:maxWidth="132dp"
+                android:paddingStart="9dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="4dp"
+                android:textColor="@color/btn_gray_text"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnPluginPeek"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_editbtn"
+                android:paddingStart="9dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="4dp"
+                android:text="@string/plugin_btn_peek"
+                android:textColor="@color/btn_gray_text"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnPluginClose"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_rail_btn"
+                android:contentDescription="@string/plugin_btn_close"
+                android:padding="6dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_close"
+                app:tint="@color/icon_primary" />
+        </LinearLayout>
+
+        <View
+            android:id="@+id/pluginBarDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/line" />
+
+        <FrameLayout
+            android:id="@+id/pluginWebContainer"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="#090B0E" />
+    </LinearLayout>
+
+    <!-- 查看 Muse 原对话时的悬浮返回插件胶囊 -->
+    <LinearLayout
+        android:id="@+id/btnReturnToPlugin"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="132dp"
+        android:background="@drawable/bg_fab_muse"
+        android:clickable="true"
+        android:elevation="7dp"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="13dp"
+        android:paddingEnd="15dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/iconReturnToPlugin"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_plugins"
+            app:tint="@color/blue" />
+
+        <TextView
+            android:id="@+id/textReturnToPlugin"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="@string/plugin_btn_return"
+            android:textColor="@color/fab_text"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <!-- 网页视频真全屏容器（WebChromeClient.onShowCustomView 挂载点） -->
     <FrameLayout

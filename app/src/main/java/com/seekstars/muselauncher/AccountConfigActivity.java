@@ -153,6 +153,21 @@ public class AccountConfigActivity extends AppCompatActivity {
             updateTile();
         });
         findViewById(R.id.cfgShortcut).setOnClickListener(v -> createShortcut());
+        View syncOnlineBtn = findViewById(R.id.cfgSyncOnline);
+        if (syncOnlineBtn != null) {
+            if (isPoolMode) {
+                syncOnlineBtn.setVisibility(View.GONE);
+            } else {
+                syncOnlineBtn.setOnClickListener(v -> {
+                    if (persist()) {
+                        setResult(RESULT_OK, new Intent()
+                                .putExtra("account_id", account.id)
+                                .putExtra("sync_online_profile", true));
+                        finish();
+                    }
+                });
+            }
+        }
 
         if (isPoolMode) {
             Account activeMember = store.findById(pool.activeAccountId);
@@ -566,9 +581,8 @@ public class AccountConfigActivity extends AppCompatActivity {
         testBtn.setText(R.string.config_proxy_testing);
         testStatus.setText("");
 
-        // 临时应用被测代理
-        ProxyHelper.apply(proxy);
-        testCreds = parseProxyCreds(proxy);
+        // 临时应用被测代理（强制刷新网络栈并等回调生效后再发测活请求，兼容远程带账密 SOCKS5/HTTP）
+        testCreds = ProxyHelper.parseCredentials(proxy);
         final long start = SystemClock.uptimeMillis();
         ipLookupStage = false;
 
@@ -606,7 +620,7 @@ public class AccountConfigActivity extends AppCompatActivity {
             @Override
             public void onReceivedHttpAuthRequest(WebView v, HttpAuthHandler handler,
                                                   String host, String realm) {
-                // 代理 407 挑战：用 URL 内嵌账密应答（ProxyConfig 不支持内嵌凭证时的兜底）
+                // 代理 407 挑战：用 URL 内嵌账密应答（本地转发层未启用时的兜底）
                 if (testCreds != null) {
                     handler.proceed(testCreds[0], testCreds[1]);
                 } else {
@@ -622,7 +636,11 @@ public class AccountConfigActivity extends AppCompatActivity {
             }
         };
         handler.postDelayed(timeoutRunnable, TEST_TIMEOUT_MS);
-        testWebView.loadUrl(TEST_URL);
+        ProxyHelper.apply(proxy, true, () -> runOnUiThread(() -> {
+            if (testing && testWebView != null) {
+                testWebView.loadUrl(TEST_URL);
+            }
+        }));
     }
 
     /** evaluateJavascript 回调值是 JSON 字符串字面量（带双引号、转义），还原成原文 */

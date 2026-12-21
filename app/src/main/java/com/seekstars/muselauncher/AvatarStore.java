@@ -184,6 +184,24 @@ final class AvatarStore {
         }
     }
 
+    /** 将内存中的原始图片字节（如在线同步拉取的头像）裁方为标准 256×256 PNG。 */
+    static byte[] convertBytesToPng(byte[] raw) {
+        if (raw == null || raw.length == 0 || raw.length > MAX_INPUT_BYTES) return null;
+        try {
+            Bitmap bmp = decode(raw, OUT_SIZE);
+            if (bmp == null) return null;
+            try {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                return bmp.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+                        ? bytes.toByteArray() : null;
+            } finally {
+                bmp.recycle();
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /** 失败回滚旧文件；null/损坏的草稿在打开目标文件之前拒绝。 */
     static boolean persist(Context c, long id, byte[] png) {
         if (png == null || png.length == 0 || png.length > MAX_INPUT_BYTES) return false;

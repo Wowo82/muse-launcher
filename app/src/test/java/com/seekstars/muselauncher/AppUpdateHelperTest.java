@@ -144,4 +144,23 @@ public class AppUpdateHelperTest {
         assertFalse(AppUpdateHelper.verifyApkSha256(null, hex));
         assertFalse(AppUpdateHelper.verifyApkSha256(new File("/nonexistent.apk"), hex));
     }
+
+    @Test
+    public void parseReleaseFromRedirectUrl_extractsTagAndVersionWithoutApiRateLimit() {
+        AppUpdateHelper.ReleaseInfo info = AppUpdateHelper.parseReleaseFromRedirectUrl(
+                "https://github.com/seekstars306/muse-launcher/releases/tag/v1.7.0?utm=test");
+        assertNotNull(info);
+        assertEquals("v1.7.0", info.tagName);
+        assertEquals("1.7.0", info.versionName);
+        assertEquals("https://github.com/seekstars306/muse-launcher/releases/tag/v1.7.0", info.htmlUrl);
+        assertFalse(AppUpdateHelper.isNewerVersion(info.versionName, "1.7.0"));
+        assertTrue(AppUpdateHelper.isNewerVersion(info.versionName, "1.6.0"));
+
+        assertNull(AppUpdateHelper.parseReleaseFromRedirectUrl(
+                "https://github.com/seekstars306/muse-launcher/releases"));
+        assertNull(AppUpdateHelper.parseReleaseFromRedirectUrl(
+                "https://github.com/seekstars306/muse-launcher/releases/tag/not-a-version"));
+        assertNull(AppUpdateHelper.parseReleaseFromRedirectUrl(""));
+        assertNull(AppUpdateHelper.parseReleaseFromRedirectUrl(null));
+    }
 }

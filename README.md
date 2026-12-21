@@ -2,6 +2,9 @@
 
 <p align="center">
   <a href="#简体中文">简体中文</a> · <a href="#english">English</a>
+  <br>
+  <strong>多端版本 / Platforms:</strong>
+  Android（当前） · <a href="https://github.com/seekstars306/muse-launcher-windows">Windows 版</a> · <a href="https://github.com/seekstars306/muse-launcher-ios">iOS 原生版</a> · <a href="https://github.com/seekstars306/muse-launcher-plugins">插件市场</a>
 </p>
 
 <p align="center">
@@ -9,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases"><img src="https://img.shields.io/badge/Release-v1.6.0-blue" alt="Release v1.6.0"></a>
+  <a href="../../releases"><img src="https://img.shields.io/badge/Release-v1.7.1-blue" alt="Release v1.7.1"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-green" alt="Android 10+">
   <img src="https://img.shields.io/badge/System%20WebView-115%2B-orange" alt="System WebView 115+">
   <img src="https://img.shields.io/badge/Language-%E4%B8%AD%E6%96%87%20%7C%20English-purple" alt="Bilingual">
@@ -21,6 +24,8 @@
 ## 简体中文
 
 **把 muse.ai 网页版变成一个真正的 Android 应用**：每个账号一个完全隔离的运行环境、每个账号可配独立代理、支持全屏沉浸浏览与中英双语切换。原生壳 + WebView，轻量无广告、无任何数据上报。
+
+> 📱 **其他平台**：[Windows 桌面版](https://github.com/seekstars306/muse-launcher-windows) · [iOS 原生版（iPhone / iPad）](https://github.com/seekstars306/muse-launcher-ios) · [官方插件市场](https://github.com/seekstars306/muse-launcher-plugins)
 
 ### ✨ 为什么需要它
 
@@ -36,6 +41,8 @@ Muse Launcher 用 AndroidX WebView 的 **Multi-Profile** 能力，给每个账�
 
 | 功能 | 说明 |
 |---|---|
+| 🛠️ 代理中继与额度看板（v1.7.1） | 内置本地代理转发层（原生支持**带账密 SOCKS5 / HTTP / HTTPS**、断网/切 VPN 自动重连与 407 失效代理精准诊断/一键直连）、侧栏展开态**周额进度条 + 刷新日期 + 剩余词元（xxxB）**、**休眠组**（移入即离线并隐藏防误触，完整保留登录态，点「启用」一键恢复上线）、Muse 角色头像/名称手动一键同步、全屏返回键优先网页后退、鸿蒙 6 / 旧版 WebView 兼容模式 |
+| 🧩 扩展插件市场（v1.7.0） | 主程序保持零内置游戏，支持接入官方 [muse-launcher-plugins](https://github.com/seekstars306/muse-launcher-plugins) 在线商店与本地 `.zip` 导入；16:9 实机封面图、PC / 手机平台兼容性徽标与筛选、本地离线缩略图缓存，以及隔离沙箱 Bridge v1（Muse 燃料桥接 + 本地存储 + 语音识别） |
 | 🔗 合并会话 / 联合工作组（v1.6.0 · 初步测试） | 将多个隔离账号合并为一个统一工作组：**周额最优先自动无感切号**（全员周额耗尽前绝不偷偷扣余额，全耗尽后弹窗确认再切余额模式）、**跨号图文 / 250MB 视频流式无缝续聊**（双缓冲切换 + 原生风格上下文缝合 + 临时媒体阅后即焚）、**统一原生对话列表**（支持新旁聊/已有旁聊直接打开、成员变动导致失效会话可见并可一键恢复）、**与普通账号齐平的完整配置**（头像/名称/代理/标签/桌面快捷方式）与极简零滑动顶栏。*该功能经初步测试，使用中如有问题欢迎通过 Issue 反馈。* |
 | 🔐 多账号完全隔离 | 每账号独立 WebView Profile，Cookie / 存储 / 登录态互不相通 |
 | ↕️ 账号拖动排序（v1.6.0） | 抽屉长按拖动排序，同时支持菜单「调整位置」（上移 / 下移 / 置顶 / 置底），顺序持久保存（感谢 [@does00](https://github.com/does00)） |
@@ -71,7 +78,7 @@ Muse Launcher 用 AndroidX WebView 的 **Multi-Profile** 能力，给每个账�
 
 ### 📦 安装
 
-1. 前往 [**Releases**](../../releases) 页面下载最新 `MuseLauncher-v1.6.0.apk`；
+1. 前往 [**Releases**](../../releases) 页面下载最新 `MuseLauncher-v1.7.1.apk`；
 2. 直接安装（需允许「安装未知来源应用」）；
 3. 系统要求：
    - Android 10（API 29）及以上；
@@ -136,10 +143,14 @@ adb shell am start -n com.seekstars.muselauncher/.MainActivity \
 
 **Turn the muse.ai web app into a true multi-account Android app**: every account runs in a completely isolated WebView profile with its own proxy, custom avatar, fullscreen mode, and built-in Chinese/English UI switching. Lightweight native shell + AndroidX WebView, zero ads, zero telemetry.
 
+> 📱 **Other Platforms**: [Windows Desktop Edition](https://github.com/seekstars306/muse-launcher-windows) · [iOS Native Edition (iPhone / iPad)](https://github.com/seekstars306/muse-launcher-ios) · [Official Plugins Registry](https://github.com/seekstars306/muse-launcher-plugins)
+
 ### ✨ Highlights
 
 | Feature | Description |
 |---|---|
+| 🛠️ Proxy Relay & Quota Bars (v1.7.1) | Built-in local proxy relay (native **authenticated SOCKS5 / HTTP / HTTPS**, auto-recovery on network/VPN switch, 407 proxy diagnosis & one-tap clear-to-direct), expanded sidebar **weekly quota progress bars + refresh date + remaining tokens (`xxxB`)**, **Hibernated Group** (goes offline while keeping login state intact, restores on explicit Wake), manual Muse character avatar/name sync, smarter fullscreen Back key priority, and HarmonyOS / WebView <115 compatibility mode |
+| 🧩 Plugin Market & Sandbox (v1.7.0) | Zero bundled games inside the APK — install on-demand from the official [muse-launcher-plugins](https://github.com/seekstars306/muse-launcher-plugins) catalog or local `.zip` packages, with 16:9 cover thumbnails, PC/Mobile compatibility badges & filters, offline thumbnail cache, and isolated Bridge v1 sandbox (Muse fuel + local storage + voice) |
 | 🔗 Merged Sessions / Workgroup (v1.6.0 · Beta) | Merge multiple isolated accounts into one unified workspace: **weekly-quota-first silent auto-handoff** (never silently spends paid balance while any member has weekly quota; prompts once before using balance only when all weekly quotas are exhausted), **cross-account image & 250 MB streamed video continuation** with native-style context stitching and ephemeral media cleanup, **unified native conversation list** (works in new and existing side chats, surfaces unavailable threads after member changes with one-tap recovery), full config parity (avatar, name, proxy, tags, shortcuts), and a minimal zero-scroll top bar. *Preliminarily tested — please report any issues via GitHub Issues.* |
 | 🔐 True Account Isolation | Dedicated AndroidX WebView `Profile` per account — cookies, storage, and login sessions never mix |
 | ↕️ Account Drag-Reorder (v1.6.0) | Long-press to drag-reorder accounts in the drawer or use the overflow **Reorder** menu (Up / Down / Top / Bottom), persisted across restarts (thanks [@does00](https://github.com/does00)) |
@@ -156,7 +167,7 @@ adb shell am start -n com.seekstars.muselauncher/.MainActivity \
 
 ### 📦 Installation
 
-1. Download the latest `MuseLauncher-v1.6.0.apk` from [**Releases**](../../releases).
+1. Download the latest `MuseLauncher-v1.7.1.apk` from [**Releases**](../../releases).
 2. Install the APK (enable "Install unknown apps" if prompted).
 3. Requirements:
    - Android 10 (API 29) or higher
@@ -192,6 +203,8 @@ adb shell am start -n com.seekstars.muselauncher/.MainActivity \
 ## 🔗 Links / 相关链接
 
 - [Muse Launcher for Windows](https://github.com/seekstars306/muse-launcher-windows) — Windows WPF + WebView2 multi-account launcher / 对应的 Windows 版
+- [Muse Launcher for iOS](https://github.com/seekstars306/muse-launcher-ios) — Native iOS 17+ / iPadOS SwiftUI + WKWebView launcher / 对应的 iOS 原生版
+- [Muse Launcher Plugins Registry](https://github.com/seekstars306/muse-launcher-plugins) — Official audited plugin catalog / 官方扩展插件市场索引
 - [LINUX DO](https://linux.do/) — Community & feedback / 交流与反馈社区
 
 

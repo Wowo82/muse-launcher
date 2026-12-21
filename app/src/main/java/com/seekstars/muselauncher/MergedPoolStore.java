@@ -697,7 +697,12 @@ public final class MergedPoolStore {
             PoolMemberStats st = ensureStatsNoLock(pool, accountId);
             if (weeklyPercentUsed >= 0) st.weeklyPercentUsed = Math.min(100, weeklyPercentUsed);
             if (weeklyQuotaStatus != null) st.weeklyQuotaStatus = weeklyQuotaStatus.trim();
-            if (weeklyResetAtMs > 0L) st.weeklyResetAtMs = weeklyResetAtMs;
+            if (weeklyResetAtMs > nowMs) {
+                st.weeklyResetAtMs = weeklyResetAtMs;
+            } else if (st.weeklyResetAtMs > 0L && st.weeklyResetAtMs <= nowMs) {
+                // 已过期的旧重置时间在获得最新探测后必须清零，否则 effectiveWeeklyPercent 会永远把新探测覆盖成 0%（显示周额 100%）
+                st.weeklyResetAtMs = 0L;
+            }
             if (topupBalance >= 0L) st.topupBalance = topupBalance;
             if (topupTotal >= 0L) st.topupTotal = topupTotal;
             if (usageLabel != null) st.usageLabel = usageLabel.trim();
@@ -759,9 +764,16 @@ public final class MergedPoolStore {
                 || up.equals("OUT") || up.equals("EMPTY") || up.equals("ZERO") || up.equals("BLOCKED");
     }
 
+    private static boolean hasResetSinceLastCheck(PoolMemberStats st, long nowMs) {
+        return st != null
+                && st.weeklyResetAtMs > 0L
+                && nowMs >= st.weeklyResetAtMs
+                && st.quotaCheckedAtMs < st.weeklyResetAtMs;
+    }
+
     public static boolean isWeeklyExhausted(PoolMemberStats st, long nowMs) {
         if (st == null) return false;
-        if (st.weeklyResetAtMs > 0L && nowMs >= st.weeklyResetAtMs) return false;
+        if (hasResetSinceLastCheck(st, nowMs)) return false;
         if (st.weeklyPercentUsed >= 100) return true;
         if (isExhaustedQuotaStatus(st.weeklyQuotaStatus)) return true;
         return st.cooldownUntilMs > nowMs
@@ -782,7 +794,7 @@ public final class MergedPoolStore {
         PoolMemberStats st = pool.memberStats.get(String.valueOf(accountId));
         if (hasHardCooldown(st, nowMs)) return TIER_EXHAUSTED;
         if (st == null) return TIER_WEEKLY_UNKNOWN;
-        if (st.weeklyResetAtMs > 0L && nowMs >= st.weeklyResetAtMs) return TIER_WEEKLY_AVAILABLE;
+        if (hasResetSinceLastCheck(st, nowMs)) return TIER_WEEKLY_AVAILABLE;
         if (isWeeklyExhausted(st, nowMs)) {
             return st.topupBalance > 0L ? TIER_BALANCE_ONLY : TIER_EXHAUSTED;
         }
@@ -791,7 +803,7 @@ public final class MergedPoolStore {
 
     public static int effectiveWeeklyPercent(PoolMemberStats st, long nowMs) {
         if (st == null) return 50;
-        if (st.weeklyResetAtMs > 0L && nowMs >= st.weeklyResetAtMs) return 0;
+        if (hasResetSinceLastCheck(st, nowMs)) return 0;
         return st.weeklyPercentUsed >= 0 ? st.weeklyPercentUsed : 50;
     }
 

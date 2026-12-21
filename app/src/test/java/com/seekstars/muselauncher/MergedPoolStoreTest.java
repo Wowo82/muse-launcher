@@ -326,5 +326,13 @@ public class MergedPoolStoreTest {
         assertNotNull(evG);
         assertEquals("switch_weekly", evG.detail);
         assertEquals("继续写完", evG.userDraft);
+
+        // 7) 回归测试：旧 weeklyResetAtMs 已过期后收到新的实测周额（如 4%），绝不能被旧重置时间覆盖回 0%（显示周额100%）
+        long afterOldReset = resetAt + 3600_000L;
+        store.updateMemberQuota(pool.id, 1L, 4, "", 0L, -1L, -1L, "已使用 4%", "已使用 0%（剩余 310 亿个词元）", afterOldReset);
+        MergedPoolStore.PoolMemberStats freshSt = store.getPool(pool.id).memberStats.get("1");
+        assertNotNull(freshSt);
+        assertEquals(4, MergedPoolStore.effectiveWeeklyPercent(freshSt, afterOldReset + 1000L));
+        assertEquals(0L, freshSt.weeklyResetAtMs);
     }
 }

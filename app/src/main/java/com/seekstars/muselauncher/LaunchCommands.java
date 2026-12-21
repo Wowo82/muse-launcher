@@ -28,6 +28,11 @@ public final class LaunchCommands {
     public final long delAccountId;        // -1 = 无效
     public final boolean hasDarkTheme;     // 是否带了 dark_theme 参数
     public final boolean darkTheme;
+    public final boolean openPlugins;      // 是否打开插件管理弹窗
+    public final String installPluginZip;  // 调试导入本地插件 ZIP 路径
+    public final String launchPlugin;      // 调试直接启动指定插件 ID
+    public final String uninstallPlugin;   // 调试卸载指定插件 ID
+    public final String pluginFuelMode;    // "live" | "demo" | null
 
     private LaunchCommands(Map<String, Object> e) {
         showDrawer = bool(e, "show_drawer");
@@ -46,6 +51,11 @@ public final class LaunchCommands {
         delAccountId = lon(e, "del_account");
         hasDarkTheme = e.containsKey("dark_theme");
         darkTheme = bool(e, "dark_theme");
+        openPlugins = bool(e, "open_plugins");
+        installPluginZip = str(e, "install_plugin_zip");
+        launchPlugin = str(e, "launch_plugin");
+        uninstallPlugin = str(e, "uninstall_plugin");
+        pluginFuelMode = str(e, "plugin_fuel_mode");
     }
 
     /** release 构建（BuildConfig.DEBUG == false）不响应任何调试参数 */
